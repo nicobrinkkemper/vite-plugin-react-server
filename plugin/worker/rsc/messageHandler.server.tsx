@@ -332,7 +332,7 @@ export async function loadComponentsWithCache(options: {
   rscOutputPath?: string;  // Transport suffix, for stripping when matching params
   stripHtmlSuffix?: boolean;  // .html-as-transport vs .html-as-content (router knob)
   request?: Request;  // Rebuilt from serializedRequest; threaded into loader ctx
-  /** Document-only render: Fragment page, no page/props/loader work. */
+  /** Document-only render: Fragment page; only the route's props load, for the Html. */
   shell?: boolean;
   /**
    * Written, not read, by this function: `moduleRunAt` is stamped (wall-clock,
@@ -393,10 +393,42 @@ export async function loadComponentsWithCache(options: {
   }
   if (options.shell) {
     // Shell render: the document wrapper with NO page — the dev-shell
-    // head-merge asks for the Html component's <head> and nothing route-
-    // specific. Skipping the page load entirely means no page module, no
-    // props, no loaders run.
+    // head-merge asks for the Html component's <head>. The page is never
+    // rendered, but the Html still gets the route's props, the same way a
+    // route render hands them over: an app Html that builds its <head> from
+    // pageProps (title, meta) would otherwise throw or render an empty head.
+    // A route without props, or props that fail to load, give an empty object.
     PageComponent = React.Fragment;
+    if (!pageProps && (pagePath || propsPath)) {
+      try {
+        if (marks) marks.moduleRunAt ??= Date.now();
+        const result = await resolvePageAndProps({
+          pagePath: pagePath || propsPath!,
+          propsPath,
+          pageExportName,
+          propsExportName,
+          url: normalizedUrl,
+          routePatterns,
+          stripHtmlSuffix,
+          request,
+          loader,
+          verbose: verbose || false,
+          logger,
+        });
+        if (result.type === "success") pageProps = result.pageProps;
+        else throw result.error;
+      } catch (error) {
+        handleError({
+          error,
+          logger,
+          panicThreshold,
+          critical: false,
+          context: `rsc-worker: props for the dev shell (${url})`,
+          log: true,
+        });
+      }
+    }
+    pageProps ??= {};
   } else if (pagePath) {
     if (verbose) {
       logger?.info(
