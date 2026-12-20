@@ -394,16 +394,17 @@ export async function loadComponentsWithCache(options: {
   if (options.shell) {
     // Shell render: the document wrapper with NO page — the dev-shell
     // head-merge asks for the Html component's <head>. The page is never
-    // rendered, but the Html still gets the route's props, the same way a
-    // route render hands them over: an app Html that builds its <head> from
-    // pageProps (title, meta) would otherwise throw or render an empty head.
-    // A route without props, or props that fail to load, give an empty object.
+    // rendered, but its module is loaded (props may live in it) so the Html
+    // gets the route's props, as in a route render: an app Html that builds
+    // its <head> from pageProps (title, meta) would otherwise throw or render
+    // an empty head. No page, or props that fail to load or redirect, give
+    // an empty object.
     PageComponent = React.Fragment;
-    if (!pageProps && (pagePath || propsPath)) {
+    if (!pageProps && pagePath) {
       try {
         if (marks) marks.moduleRunAt ??= Date.now();
         const result = await resolvePageAndProps({
-          pagePath: pagePath || propsPath!,
+          pagePath,
           propsPath,
           pageExportName,
           propsExportName,
@@ -418,14 +419,18 @@ export async function loadComponentsWithCache(options: {
         if (result.type === "success") pageProps = result.pageProps;
         else throw result.error;
       } catch (error) {
-        handleError({
-          error,
-          logger,
-          panicThreshold,
-          critical: false,
-          context: `rsc-worker: props for the dev shell (${url})`,
-          log: true,
-        });
+        // redirect()/notFound() from the props (an auth gate on the shell's
+        // header-less request) is control flow, not an error: no log.
+        if (!isLoaderSignal(error)) {
+          handleError({
+            error,
+            logger,
+            panicThreshold,
+            critical: false,
+            context: `rsc-worker: props for the dev shell (${url})`,
+            log: true,
+          });
+        }
       }
     }
     pageProps ??= {};
