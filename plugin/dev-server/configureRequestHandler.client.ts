@@ -472,6 +472,12 @@ export const configureRequestHandler: ConfigureWorkerRequestHandlerFn =
         // back to the built-in document wrapper, same as the static build.
         const htmlPath =
           routeFiles.type === "error" ? undefined : routeFiles.html || undefined;
+        // The / route's page and props paths: the worker loads the modules
+        // (never renders the page) so an Html that reads pageProps gets the
+        // / route's props.
+        const pagePath = routeFiles.type === "error" ? "" : routeFiles.page || "";
+        const propsPath =
+          routeFiles.type === "error" ? undefined : routeFiles.props || undefined;
         const stream = handleRscStream({
           options: {
             ...serialized,
@@ -484,8 +490,8 @@ export const configureRequestHandler: ConfigureWorkerRequestHandlerFn =
             route: "/",
             url: "/",
             shell: true,
-            pagePath: "",
-            propsPath: undefined,
+            pagePath,
+            propsPath,
             layouts: [],
             serializedRequest: {
               url: "http://localhost/",
