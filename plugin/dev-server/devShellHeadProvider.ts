@@ -29,7 +29,7 @@ const RENDER_TIMEOUT_MS = 5_000;
 
 export function createDevShellHeadProvider(
   server: ViteDevServer,
-  renderShellFlight: () => Promise<string>,
+  renderShellFlight: () => Promise<Uint8Array>,
   logger: Logger
 ): DevShellHeadProvider {
   let cache: HtmlTagDescriptor[] | null = null;
@@ -53,9 +53,9 @@ export function createDevShellHeadProvider(
         ])
           .then((payload) => {
             const tags = extractHeadTagsFromFlight(payload);
-            // An empty extraction is a failed render (error payload, head
-            // behind a reference row, worker raced) — do NOT cache it, so
-            // the next html request retries instead of pinning a bare shell.
+            // An empty extraction is a failed render (error payload, worker
+            // raced) — do NOT cache it, so the next html request retries
+            // instead of pinning a bare shell.
             if (tags.length === 0) {
               throw new Error(
                 `no head elements found in the shell flight (${payload.length} bytes)`

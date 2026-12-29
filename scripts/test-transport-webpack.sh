@@ -20,6 +20,7 @@ SUITES=(
   test/dev/client-imports-server-action.test.ts
   test/dev/suspense-flight-roundtrip.test.ts
   test/dev/hmr.test.ts
+  test/dev/dev-shell-nested-head.test.ts
 )
 
 ./scripts/test-both.sh "${SUITES[@]}"
