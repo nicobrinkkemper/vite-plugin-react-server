@@ -322,6 +322,10 @@ export const Html = ({ Root, cssFiles, globalCss, pageProps, Page }: HtmlProps) 
 );
 ```
 
+Keep `<head>` and `<body>` as the only children of `<html>`, and `Root` as the
+only child of `<body>`: `useId` depends on it, see
+[Client-side navigation](./routing.md#client-side-navigation).
+
 ```ts
 // vite.config.ts — add Html option
 vitePluginReactServer({

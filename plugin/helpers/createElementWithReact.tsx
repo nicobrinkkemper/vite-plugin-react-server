@@ -155,7 +155,9 @@ export const createElementWithReact: CreateElementWithReactFN =
                 ? create(
                     React.Fragment,
                     null,
-                    ...headTags,
+                    // One slot in both renders, never spread: useId in the
+                    // page counts the siblings before it.
+                    headTags,
                     headData,
                     create(PageComponent, leafProps)
                   )

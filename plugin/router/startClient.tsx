@@ -106,7 +106,10 @@ export type StartClientOptions = {
   /** Which urls are dynamic → short flight cache ttl. */
   isDynamic?: (url: string) => boolean;
   dynamicTtlMs?: number;
-  /** Wrap the tree with providers / an app shell. */
+  /**
+   * Wrap the tree with providers. The server does not render them: markup, a
+   * sibling of `node` or a `useId` in the wrapper shifts the page's own ids.
+   */
   wrap?: (node: ReactNode) => ReactNode;
 };
 
@@ -304,7 +307,15 @@ export function startClient(opts: StartClientOptions = {}): Router<ReactNode> {
         />
       </RouterProvider>
     );
-    return wrap ? wrap(tree) : tree;
+    // The server renders #root in <body>, the second of <html>'s two children,
+    // and useId counts that fork. Hydration starts below it, so the same fork
+    // is repeated here: null stands in for <head>.
+    return (
+      <>
+        {null}
+        {wrap ? wrap(tree) : tree}
+      </>
+    );
   });
 
   return router;
