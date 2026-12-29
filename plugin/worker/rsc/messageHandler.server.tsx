@@ -1399,7 +1399,6 @@ final buildConfig: ${JSON.stringify(buildConfig)}`
           // and reconstructs here; the legacy envelope arrives pre-decoded.
           const decoder = resolveFlightReplyDecoder({
             transport: serverActionUserOptions.transport,
-            moduleBasePath: serverActionUserOptions.moduleBasePath ?? "/",
           });
           let decodedArgs: unknown[];
           if (msg.body instanceof Uint8Array) {

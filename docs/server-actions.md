@@ -221,6 +221,11 @@ Arguments and results ride the transport's own flight codec, end to end:
   `FormData` when an argument carries binary (a `File` upload) — reaches the
   server's `decodeReply` intact. Typed values survive: a `Date` argument
   arrives as a `Date`, a `File` as a `File`.
+- A server reference is the exception: an action passed as an argument to
+  another action, on its own or nested in a value, fails the call with an
+  error (inside a promise argument, that promise rejects). Only the action id
+  goes through the sealed gate, so nothing in the arguments may name a module
+  to load. Pass a plain value and pick the function on the server.
 - The response is the flight render of `{ returnValue }` in the deploy's
   transport flavor, so a return value may be anything the transport can
   serialize — not only JSON.
