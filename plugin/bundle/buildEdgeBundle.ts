@@ -486,6 +486,7 @@ export async function buildEdgeBundle(opts: {
   const elementHelper = join(here, "../helpers/createElementWithReact.js");
   const actionHelper = join(here, "../helpers/handleServerAction.server.js");
   const gateHelper = join(here, "../references/createSealedServerReferenceGate.server.js");
+  const refuseHelper = join(here, "../stream/refuseServerReferences.js");
   const matchRouteHelper = join(here, "../router/matchRoute.js");
 
   // Resolve the Html + Root components for the full-document flight. A configured
@@ -646,6 +647,7 @@ import { matchRoutes } from ${JSON.stringify(matchRouteHelper)};
 import { createElementWithReact } from ${JSON.stringify(elementHelper)};
 import { handleServerActionRequest } from ${JSON.stringify(actionHelper)};
 import { createSealedServerReferenceGate } from ${JSON.stringify(gateHelper)};
+import { refuseServerReferences } from ${JSON.stringify(refuseHelper)};
 ${importLines.join("\n")}
 
 const PAGE_EXPORT = ${JSON.stringify(pageExport)};
@@ -658,7 +660,7 @@ const MODULE_BASE_URL = ${JSON.stringify(moduleBaseURL)};
 // canonically rooted and the browser join strips the base's trailing slash,
 // so the prefix must never consume the id's leading slash (same rule as
 // resolveFlightRenderer). Baked separately from MODULE_BASE_PATH, which the
-// document/decode side still receives verbatim.
+// document side still receives verbatim.
 const FLIGHT_HOSTED_ROOT = ${JSON.stringify(moduleBasePath.replace(/\/+$/, ""))};
 const ROUTE_PATTERNS = ${JSON.stringify(userOptions.routePatterns ?? [])};
 const STRIP_HTML_SUFFIX = ${JSON.stringify(userOptions.stripHtmlSuffix ?? true)};
@@ -864,7 +866,7 @@ export async function ${actionExport}(request, opts = {}) {
     // response renders through the same renderer the routes use — no JSON
     // re-encoding outside the baked react-server context.
     flightCodec: {
-      decodeReply: (body) => decodeReply(body${transport === "webpack" ? "" : ", MODULE_BASE_PATH"}),
+      decodeReply: (body) => decodeReply(body, refuseServerReferences),
       renderResponse: (payload) => renderToReadableStream(payload, ${flightArg}),
     },
     ...opts,

@@ -142,7 +142,6 @@ export async function resolveActionFlightCodec(
   });
   const decoder = resolveFlightReplyDecoder({
     transport: options.transport,
-    moduleBasePath: options.moduleBasePath,
   });
   return {
     decodeReply: decoder.decodeReply,

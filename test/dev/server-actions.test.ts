@@ -4,6 +4,11 @@ import { vitePluginReactServer } from "vite-plugin-react-server";
 import { testUserOptions } from "../test-config";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { resolve, join } from "node:path";
+import {
+  plantModule,
+  referenceBodies,
+  settle,
+} from "../helpers/plantedModule";
 
 /**
  * Tests for server actions in dev mode.
@@ -27,6 +32,7 @@ async function setupTestFiles() {
     `"use server";
 
 export async function addItem(title: string): Promise<{ success: boolean; id: number }> {
+  await title;
   // Simulate adding an item
   return { success: true, id: Date.now() };
 }
@@ -184,6 +190,27 @@ describe("Server Actions", () => {
       "2026-08-19T16:00:00.000Z"
     );
   });
+
+  it.each(Object.entries(referenceBodies))(
+    "never imports a module named by %s inside the arguments",
+    async (_place, bodyFor) => {
+      const planted = await plantModule(join(testDir, "planted"));
+      for (const id of [planted.path, planted.dataUrl]) {
+        const response = await fetch(`http://localhost:${port}/`, {
+          method: "POST",
+          headers: {
+            Accept: "text/x-component",
+            "x-rsc-action": "/src/server/actions.server.ts#addItem",
+          },
+          body: bodyFor(`${id}#mark`),
+        });
+        await response.text();
+        await settle();
+        expect({ id, imported: planted.imported(), called: planted.called() })
+          .toEqual({ id, imported: false, called: false });
+      }
+    }
+  );
 
   it("should return error for failing action", async () => {
     const response = await fetch(`http://localhost:${port}/`, {

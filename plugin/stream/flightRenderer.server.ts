@@ -5,6 +5,7 @@ import {
   getVendoredWebpackRendererMode,
 } from "../vendor/vendor.server.js";
 import { createPassthroughClientManifest } from "./webpackDevClientManifest.js";
+import { refuseServerReferences } from "./refuseServerReferences.js";
 import type { RendererMode } from "../vendor/lazyVendorModule.js";
 
 /**
@@ -58,33 +59,22 @@ export function resolveFlightRenderer(options: {
 }
 
 /**
- * The decode counterpart of {@link resolveFlightRenderer}: the ONE seam where
- * the two transports' `decodeReply` arities differ. esm takes
- * `(body, moduleBasePath)`; webpack takes `(body, serverManifest?)` — the
- * manifest resolves server references INSIDE the reply (an action passed back
- * as an argument), which the built-in handlers don't carry, so plain values,
- * FormData, and File decode and a server-reference argument is the transport's
- * own error, not a silent mis-parse.
+ * The decode counterpart of {@link resolveFlightRenderer}: `decodeReply` of the
+ * configured transport, with server references inside the reply refused (see
+ * refuseServerReferences.ts). Plain values, FormData, and File decode.
  *
  * `body` is what the browser's `encodeReply` produced: a string, or a
  * multipart `FormData`.
  */
 export function resolveFlightReplyDecoder(options: {
   transport?: "esm" | "webpack";
-  moduleBasePath?: string;
 }): {
   decodeReply: (body: string | FormData) => Promise<unknown[]>;
 } {
-  if (options.transport === "webpack") {
-    const decodeReply = ReactDOMServerWebpack.decodeReply;
-    return {
-      decodeReply: (body) => Promise.resolve(decodeReply(body) as unknown[]),
-    };
-  }
-  const decodeReply = ReactDOMServer.decodeReply;
-  const moduleBasePath = options.moduleBasePath ?? "/";
+  const { decodeReply } =
+    options.transport === "webpack" ? ReactDOMServerWebpack : ReactDOMServer;
   return {
     decodeReply: async (body) =>
-      (await decodeReply(body as never, moduleBasePath)) as unknown[],
+      (await decodeReply(body as never, refuseServerReferences)) as unknown[],
   };
 }
