@@ -192,6 +192,7 @@ function RouteView({
     };
   }, [location, router, swap]);
 
+  const lastRefetch = React.useRef(0);
   useRscHmr(() => {
     // A server-component edit can invalidate any route's flight, and the flight
     // cache holds static routes indefinitely — so refetching straight through
@@ -200,7 +201,13 @@ function RouteView({
     // first, then refetch the current route.
     router.invalidate();
     const url = router.getState().url;
-    Promise.resolve(router.flight(url)).then(swap, (error) => {
+    // Two edits in quick succession overlap here, and the older render may
+    // answer last: only the newest refetch may change the view.
+    const refetch = ++lastRefetch.current;
+    const swapIfNewest = (node: ReactNode) => {
+      if (refetch === lastRefetch.current) swap(node);
+    };
+    Promise.resolve(router.flight(url)).then(swapIfNewest, (error) => {
       // The refetch itself failed — a TRANSFORM error (broken syntax) makes
       // the dev flight endpoint answer non-flight, so the fetch rejects.
       // KEEP the current view: Vite's own channel reports the compile error,

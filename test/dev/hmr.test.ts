@@ -202,9 +202,8 @@ export const Page = ({ note }) => <div>{note}</div>;`
     );
     const before = await fetchUntil(`http://localhost:${port}/`, "first draft");
     expect(before).toContain("first draft");
-    // The dev:ssr hook dedupes hotUpdate calls with a short processing
-    // window after each edit; let the two setup writes above clear it so the
-    // content edit below is judged on its own.
+    // Let the update messages of the two setup writes above go out first, so
+    // the content edit below is judged on its own.
     await sleep(300);
 
     const events: Array<{ type: string; event?: string; data?: any }> = [];

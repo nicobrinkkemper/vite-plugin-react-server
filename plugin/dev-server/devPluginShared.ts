@@ -1,6 +1,8 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, type Stats } from "node:fs";
+import { stat } from "node:fs/promises";
 import { detectClientModule } from "react-server-loader/directives";
 import type { ServerResponse } from "node:http";
+import type { ViteDevServer } from "vite";
 import type { AutoDiscoveredFiles, ResolvedUserOptions } from "../types.js";
 import type { RouteTree } from "../router/fileRouter.js";
 import { matchRoutes, normalizePathForMatch } from "../router/matchRoute.js";
@@ -274,6 +276,39 @@ export function watchRouteTree(
   });
   // The server that replaces this one owes the restart from here on.
   server.httpServer?.once("close", () => clearTimeout(pendingRestart));
+}
+
+/** Longer than the 50 ms for which chokidar mutes a file it just reported. */
+const TRAILING_CHANGE_MS = 60;
+
+/**
+ * Report the last write of a burst. For 50 ms after a `change` chokidar drops
+ * every further change of that file, without a trailing event, so a save that
+ * a formatter rewrites at once (or an edit right after the page updated)
+ * would stay invisible until the next save. Once the mute has passed, compare
+ * the file with what was reported and emit the `change` that was dropped.
+ */
+export function watchTrailingChanges(server: {
+  watcher: Pick<ViteDevServer["watcher"], "on" | "emit">;
+}): void {
+  const pending = new Map<string, ReturnType<typeof setTimeout>>();
+  const read = (file: string) => stat(file).catch(() => undefined);
+  server.watcher.on("change", (file: string, reported?: Stats) => {
+    clearTimeout(pending.get(file));
+    const seen = reported ?? read(file);
+    const timer = setTimeout(async () => {
+      const [before, now] = [await seen, await read(file)];
+      // A later event took over while the file was read.
+      if (pending.get(file) !== timer) return;
+      pending.delete(file);
+      if (!before || !now) return;
+      if (now.mtimeMs !== before.mtimeMs || now.size !== before.size) {
+        server.watcher.emit("change", file, now);
+      }
+    }, TRAILING_CHANGE_MS);
+    timer.unref();
+    pending.set(file, timer);
+  });
 }
 
 /**
