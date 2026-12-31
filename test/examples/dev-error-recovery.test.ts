@@ -113,12 +113,40 @@ describe.skipIf(!browserAvailable)("dev error recovery (edit → break → fix)"
   };
   const errorPanelVisible = async () =>
     (await page.locator("[data-vprs-dev-error]").count()) > 0;
-  const waitFor = (fn: () => Promise<boolean>, ms = 15000) =>
+
+  // Every step between a save and the new view, in order, with when it last
+  // happened: a wait that runs out names the step that did not.
+  const STEPS = [
+    "file event",
+    "update message sent",
+    "update message received in the browser",
+    "flight refetch",
+    "flight answered (worker render)",
+  ] as const;
+  let editedAt = 0;
+  const seen = new Map<(typeof STEPS)[number], string>();
+  const saw = (step: (typeof STEPS)[number], detail = "") =>
+    seen.set(step, `+${Date.now() - editedAt} ms${detail && ` ${detail}`}`);
+  const edit = async (content: string) => {
+    seen.clear();
+    editedAt = Date.now();
+    await writeFile(PAGE, content);
+  };
+  const missed = (what: string, ms: number) => {
+    const missing = STEPS.find((step) => !seen.has(step));
+    return new Error(
+      `${what}: not within ${ms} ms. ` +
+        `Missing step: ${missing ?? "the view showing the answered flight"}.\n` +
+        STEPS.map((s) => `  ${s}: ${seen.get(s) ?? "did not happen"}`).join("\n")
+    );
+  };
+
+  const waitFor = (what: string, fn: () => Promise<boolean>, ms = 15000) =>
     new Promise<void>((res, rej) => {
       const start = Date.now();
       const tick = async () => {
         if (await fn()) return res();
-        if (Date.now() - start > ms) return rej(new Error("waitFor timeout"));
+        if (Date.now() - start > ms) return rej(missed(what, ms));
         setTimeout(tick, 300);
       };
       void tick();
@@ -149,6 +177,16 @@ describe.skipIf(!browserAvailable)("dev error recovery (edit → break → fix)"
       ],
       server: { port: PORT },
     });
+    server.watcher.on("change", (file) => {
+      if (file === PAGE) saw("file event");
+    });
+    const send = server.ws.send.bind(server.ws) as (...a: unknown[]) => void;
+    server.ws.send = ((...args: unknown[]) => {
+      const payload = args[0] as { event?: string } | undefined;
+      if (payload?.event?.endsWith(":server-component-update"))
+        saw("update message sent");
+      send(...args);
+    }) as typeof server.ws.send;
     await server.listen();
     port = server.config.server.port ?? PORT;
 
@@ -156,6 +194,15 @@ describe.skipIf(!browserAvailable)("dev error recovery (edit → break → fix)"
     page = await browser.newPage();
     page.on("request", (r) => {
       if (r.resourceType() === "document") documentRequests.push(r.url());
+      if (r.resourceType() === "fetch") saw("flight refetch", r.url());
+    });
+    page.on("response", (r) => {
+      if (r.request().resourceType() === "fetch")
+        saw("flight answered (worker render)", `status ${r.status()}`);
+    });
+    page.on("console", (m) => {
+      if (m.text().includes("[RSC HMR] Server component updated"))
+        saw("update message received in the browser");
     });
     await page.goto(`http://localhost:${port}/`, { waitUntil: "networkidle" });
     await page.waitForFunction(
@@ -194,12 +241,12 @@ describe.skipIf(!browserAvailable)("dev error recovery (edit → break → fix)"
     await page.click("#counter");
     const before = await page.locator("#counter").textContent();
 
-    await writeFile(PAGE, goodPage(1.5));
-    await waitFor(async () => (await heading()) === "version-1.5");
+    await edit(goodPage(1.5));
+    await waitFor("heading version-1.5", async () => (await heading()) === "version-1.5");
     expect(await page.locator("#counter").textContent()).toBe(before);
 
-    await writeFile(PAGE, goodPage(1));
-    await waitFor(async () => (await heading()) === "version-1");
+    await edit(goodPage(1));
+    await waitFor("heading version-1", async () => (await heading()) === "version-1");
     expect(await page.locator("#counter").textContent()).toBe(before);
   }, 60000);
 
@@ -207,16 +254,16 @@ describe.skipIf(!browserAvailable)("dev error recovery (edit → break → fix)"
     expect(await heading()).toBe("version-1");
     const timeOrigin = await page.evaluate(() => performance.timeOrigin);
 
-    await writeFile(PAGE, brokenRuntimePage);
+    await edit(brokenRuntimePage);
     // The old failure mode was a BLANK page (whole tree unmounted). The
     // boundary must show the error instead.
-    await waitFor(errorPanelVisible);
+    await waitFor("error panel", errorPanelVisible);
 
-    await writeFile(PAGE, goodPage(2));
+    await edit(goodPage(2));
     // Watcher -> worker re-render -> update event -> refetch: under CI load
     // this transition alone exceeded the 15s default (by 211ms) while the
     // test budget sat at 60s. Give the wait the budget it actually has.
-    await waitFor(async () => (await heading()) === "version-2", 45000);
+    await waitFor("heading version-2", async () => (await heading()) === "version-2", 45000);
     expect(await errorPanelVisible()).toBe(false);
 
     // Same session, no document reload DURING the cycle: the recovery
@@ -229,16 +276,16 @@ describe.skipIf(!browserAvailable)("dev error recovery (edit → break → fix)"
     // Self-established baseline: without this the case starts from wherever
     // the previous test left the fixture, and a flake there cascades here as
     // a second, misleading failure.
-    await writeFile(PAGE, goodPage(2));
-    await waitFor(async () => (await heading()) === "version-2", 45000);
-    await writeFile(PAGE, brokenSyntaxPage);
+    await edit(goodPage(2));
+    await waitFor("heading version-2", async () => (await heading()) === "version-2", 45000);
+    await edit(brokenSyntaxPage);
     // The refetch rejects (transform error → non-flight answer); the view is
     // RETAINED — never blanked, never navigated.
     await new Promise((r) => setTimeout(r, 2000));
     expect(await heading()).toBe("version-2");
 
-    await writeFile(PAGE, goodPage(3));
-    await waitFor(async () => (await heading()) === "version-3");
+    await edit(goodPage(3));
+    await waitFor("heading version-3", async () => (await heading()) === "version-3");
     expect(documentRequests.length).toBe(documentBaseline);
 
     // The client component inside the recovered tree still answers clicks.

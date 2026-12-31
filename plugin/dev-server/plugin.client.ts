@@ -2,7 +2,7 @@ import type { VitePluginFn } from "../../types.js";
 import { configureReactServer } from "./configureReactServer.client.js";
 import { resolveOptions } from "../config/resolveOptions.js";
 import { CSS_EXT } from "./collectRunnerCss.js";
-import { emptyAutoDiscoveredFiles, isClientModuleFile, devFlightTransportTags, clientOwnedCssModules, isServerGraphFile, watchRouteTree, isRouteTreeAddOrRemove, printPayloadUrlLine } from "./devPluginShared.js";
+import { emptyAutoDiscoveredFiles, isClientModuleFile, devFlightTransportTags, clientOwnedCssModules, isServerGraphFile, watchRouteTree, watchTrailingChanges, isRouteTreeAddOrRemove, printPayloadUrlLine } from "./devPluginShared.js";
 import { getDevShellHeadProvider } from "./devShellHeadProvider.js";
 import { mergeDevShellHead } from "./devShellHead.js";
 import type { ConfigEnv } from "vite";
@@ -32,7 +32,10 @@ export const vitePluginReactDevServer: VitePluginFn = function _vitePluginReactS
 
   let configEnv: ConfigEnv | undefined;
   let hmrHandler: { sendHmrUpdate: (file: string, routes?: string[]) => void } | null = null;
-  let isProcessingHmr = false; // Prevent recursive HMR updates
+  // The timestamp of the last change handled per file. One change reaches
+  // `hotUpdate` once per environment with the same timestamp, so this tells a
+  // repeated call from a new edit, however soon that edit follows.
+  const handledChanges = new Map<string, number>();
 
   return {
     name: "vite-plugin-react-server:dev-server-client",
@@ -65,6 +68,7 @@ export const vitePluginReactDevServer: VitePluginFn = function _vitePluginReactS
       // This uses the existing configureReactServer.client.js implementation
       printPayloadUrlLine(server, userOptions.build.rscOutputPath);
       const autoDiscoveredFiles = emptyAutoDiscoveredFiles();
+      watchTrailingChanges(server);
       watchRouteTree(server, {
         routeTree: userOptions.routeTree,
         autoDiscoveredFiles,
@@ -89,7 +93,7 @@ export const vitePluginReactDevServer: VitePluginFn = function _vitePluginReactS
       // call. A manually-triggered hotUpdate can still arrive with no
       // environment ('unknown') — handle both, or the RSC worker never hears
       // about the edit. Multiple calls for the same change are deduped by
-      // `isProcessingHmr` below.
+      // `handledChanges` below.
       if (envName !== 'client' && envName !== 'unknown') {
         // Not a plain pass-through for css: the server/ssr environments hold
         // their own node for a server-imported stylesheet (page.tsx imports
@@ -103,11 +107,6 @@ export const vitePluginReactDevServer: VitePluginFn = function _vitePluginReactS
           return [];
         }
         return;
-      }
-      
-      // Prevent recursive HMR updates
-      if (isProcessingHmr) {
-        return undefined;
       }
       
       // Handle server component file changes
@@ -184,8 +183,11 @@ export const vitePluginReactDevServer: VitePluginFn = function _vitePluginReactS
         isServerContentFile;
       const shouldInvalidateWorker = isServerFile || isCssFile;
 
-      if (shouldInvalidateWorker && hmrHandler) {
-        isProcessingHmr = true;
+      const alreadyHandled =
+        ctx.timestamp !== undefined && handledChanges.get(file) === ctx.timestamp;
+
+      if (shouldInvalidateWorker && hmrHandler && !alreadyHandled) {
+        if (ctx.timestamp !== undefined) handledChanges.set(file, ctx.timestamp);
 
         // The document head may have changed with any server-tree edit (the
         // Html component is a server file); drop the dev-shell cache and let
@@ -217,15 +219,8 @@ export const vitePluginReactDevServer: VitePluginFn = function _vitePluginReactS
             event: "vite-plugin-react-server:server-component-update",
             data: { file: normalizedFile, path: file, kind: isCssFile ? "css" : "component" },
           });
-
-          // The runner takes care of per-module invalidation, so the only
-          // thing left to clear here is the local processing flag.
-          setTimeout(() => {
-            isProcessingHmr = false;
-          }, 100);
         } catch (error) {
           server.config.logger.error(`[vite-plugin-react-server] Error handling HMR update: ${error}`);
-          isProcessingHmr = false;
         }
 
         // For CSS edits in dev:ssr, suppress Vite's default behavior. Vite's
