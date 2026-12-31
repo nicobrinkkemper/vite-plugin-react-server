@@ -335,13 +335,13 @@ export async function loadComponentsWithCache(options: {
   /** Dev-shell head render: a page or props that fail to load are left out. */
   shell?: boolean;
   /**
-   * Written, not read, by this function. `shellPageFailed`: a shell render
+   * Written, not read, by this function. `shellPageError`: why a shell render
    * goes on without its page and props. `moduleRunAt` is stamped (wall-clock,
    * once) right before the FIRST actual load call — the moment module code
    * runs, as opposed to cache hits. The caller folds it into the
    * module-resolution metric so a cold first batch is attributable.
    */
-  marks?: { moduleRunAt?: number; shellPageFailed?: boolean };
+  marks?: { moduleRunAt?: number; shellPageError?: Error };
 }) {
   const {
     pagePath,
@@ -396,8 +396,9 @@ export async function loadComponentsWithCache(options: {
     // Shell render: the dev-shell head-merge asks for the Html component's
     // <head>. The page renders along, because React hoists a <title> it
     // renders into that head. When the page or its props fail to load, or the
-    // props redirect, the document renders without them: that failure is
-    // reported by the route's own request, so it is not logged here.
+    // props redirect, the document renders without them. Nobody asked for the
+    // page here, so that is no render error: the caller gets it as a shell
+    // error, and renders again for the next request.
     PageComponent = React.Fragment;
     if (pagePath) {
       if (marks) marks.moduleRunAt ??= Date.now();
@@ -418,7 +419,7 @@ export async function loadComponentsWithCache(options: {
         PageComponent = result.PageComponent;
         pageProps ??= result.pageProps;
       } else {
-        if (marks) marks.shellPageFailed = true;
+        if (marks) marks.shellPageError = toError(result.error);
         if (verbose) {
           logger?.info(
             `[rsc-worker] dev shell renders without the page of ${url}: ${result.error}`
@@ -819,7 +820,7 @@ export async function messageHandler(
         // performance timeOrigin).
         const moduleResolutionStartTime = performance.now();
         const moduleResolveStartAt = Date.now();
-        const loadMarks: { moduleRunAt?: number; shellPageFailed?: boolean } = {};
+        const loadMarks: { moduleRunAt?: number; shellPageError?: Error } = {};
 
         // Load modules (page, props, and components together) - same as server environment
         const projectRoot = msg.options.projectRoot || userOptions.projectRoot || workerData.userOptions?.projectRoot || process.cwd();
@@ -1073,10 +1074,20 @@ final buildConfig: ${JSON.stringify(buildConfig)}`
           })(),
         };
 
-        // An Html that needs the props a shell render goes without throws
-        // because of them, and the route's own request reports why.
-        const renderHandlers = loadMarks.shellPageFailed
-          ? { ...effectiveHandlers, onError: () => {} }
+        // A shell render without its page: an Html that needs the props throws
+        // because of them, so its errors go the same way as theirs.
+        const postShellError = (id: string, error: unknown) =>
+          msg.dataPort?.postMessage({
+            type: "SHELL_ERROR",
+            id,
+            // The message alone: an error may hold what postMessage cannot clone.
+            error: toError(error).message,
+          });
+        if (loadMarks.shellPageError) {
+          postShellError(currentStreamId, loadMarks.shellPageError);
+        }
+        const renderHandlers = loadMarks.shellPageError
+          ? { ...effectiveHandlers, onError: postShellError }
           : effectiveHandlers;
 
         // Use handleRscRender for proper worker-side rendering

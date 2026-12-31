@@ -163,6 +163,10 @@ export const handleRscStream: HandleRscStreamFn<"client"> =
           );
         }
         rscStream.destroy(new Error(data.error));
+      } else if (data && data.type === "SHELL_ERROR") {
+        // A dev-shell render went on without its page. On the data port, so
+        // the caller knows before the payload ends.
+        handlers?.onShellError?.(data.id ?? requestId, toError(data.error));
       } else if (Buffer.isBuffer(data) || data instanceof Uint8Array) {
         // RSC chunk data - pass through without mutation
         if (options.verbose) {

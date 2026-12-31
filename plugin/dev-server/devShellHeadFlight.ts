@@ -18,7 +18,8 @@ import type { HtmlTagDescriptor } from "vite";
  *
  * The payload holds the / page as well, when it and its props load. React
  * hoists a <title> that a page renders into the head, so that one is used when
- * the head has none.
+ * the head has none. A <title> without text is none: an Html that takes it from
+ * the props renders it empty when they fail, and index.html has a better one.
  */
 
 /** ["$", type, key, props, ...devFields] — dev payloads append owner/stack/
@@ -221,14 +222,18 @@ export function extractHeadTagsFromFlight(
     // A symbol is a fragment, a Suspense boundary or another React wrapper.
     if (typeof type === "symbol") return props["children"];
     const tag = typeof type === "string" ? type.toLowerCase() : "";
-    if (HEAD_TAGS.has(tag)) tags.push(toDescriptor(resolve, tag, props));
+    if (!HEAD_TAGS.has(tag)) return undefined;
+    const descriptor = toDescriptor(resolve, tag, props);
+    if (tag !== "title" || descriptor.children) tags.push(descriptor);
     return undefined;
   });
 
   if (!tags.some(({ tag }) => tag === "title")) {
     walk(resolve, "$0", (type, props) => {
       if (type === "title") {
-        tags.push(toDescriptor(resolve, "title", props));
+        const title = toDescriptor(resolve, "title", props);
+        if (!title.children) return undefined;
+        tags.push(title);
         return true;
       }
       // An <svg> has a <title> of its own, and a client reference is undefined.

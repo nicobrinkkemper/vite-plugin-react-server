@@ -10,8 +10,8 @@ import { getCondition } from "../../plugin/config/getCondition.js";
 /**
  * The dev shell takes its head from a render of the document for the / route.
  * When that route's props redirect or throw, the Html still has a head to
- * give, and the failure belongs to the route's own request: the shell render
- * logs no error for it.
+ * give, and nobody asked for the page: the shell render logs no error for it.
+ * The head it gives without the page lasts for that one request.
  */
 
 const HTML = `import React from "react";
@@ -29,6 +29,19 @@ const HTML_NEEDS_PROPS = HTML.replace(
   `content="from-the-document"`,
   `content={pageProps.user.name}`
 );
+
+const HTML_TITLE_FROM_PROPS = HTML.replace(
+  `<head>`,
+  `<head><title>{pageProps.title}</title>`
+);
+
+const THROW_ONCE = `let calls = 0;
+export const props = () => {
+  if (++calls === 1) throw new Error("props failed");
+  return { title: "Title After The Failure" };
+};`;
+
+const INDEX_TITLE = "<title>Test App</title>";
 
 const REDIRECT = `import { redirect } from "vite-plugin-react-server/router";
 export const props = () => { throw redirect("/login"); };`;
@@ -70,6 +83,31 @@ const cases = [
     props: THROW,
     html: HTML_NEEDS_PROPS,
     head: [],
+    warning: "props failed; Cannot read properties of undefined (reading 'name')",
+  },
+  {
+    name: "props that redirect, under an Html that takes its title from them",
+    port: 3165,
+    props: REDIRECT,
+    html: HTML_TITLE_FROM_PROPS,
+    head: [`content="from-the-document"`, INDEX_TITLE],
+  },
+  {
+    name: "props that throw, under an Html that takes its title from them",
+    port: 3166,
+    props: THROW,
+    html: HTML_TITLE_FROM_PROPS,
+    head: [`content="from-the-document"`, INDEX_TITLE],
+  },
+  {
+    name: "props that throw on the first call only",
+    port: 3167,
+    props: THROW_ONCE,
+    html: HTML_TITLE_FROM_PROPS,
+    head: [
+      `content="from-the-document"`,
+      "<title>Title After The Failure</title>",
+    ],
   },
 ];
 
@@ -77,7 +115,7 @@ const cases = [
 // condition there is none: index.html is served with its own head.
 describe.skipIf(getCondition() === "react-server").each(cases)(
   `dev shell for $name (${TEST_TRANSPORT})`,
-  ({ port, props, html, head }) => {
+  ({ port, props, html, head, warning = "no head elements found" }) => {
     const testDir = resolve(
       __dirname,
       `../fixtures/dev-shell-failing-props-${port}.test`
@@ -145,7 +183,7 @@ export const Page = ({ title }: any) => <div><title>{title}</title>Page</div>;`
       const settled = (body: string) =>
         head.length
           ? head.every((tag) => body.includes(tag))
-          : warnings.some((w) => w.includes("no head elements found"));
+          : warnings.some((w) => w.includes(warning));
       let body = "";
       const deadline = Date.now() + 20_000;
       do {

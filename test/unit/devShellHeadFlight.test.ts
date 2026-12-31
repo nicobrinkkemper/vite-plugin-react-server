@@ -161,5 +161,11 @@ describe("extractHeadTagsFromFlight", () => {
       extractHeadTagsFromFlight(page(head)).map((t) => t.children ?? t.tag);
     expect(titles(`["$","meta",null,{"name":"a"}]`)).toEqual(["meta", "Page"]);
     expect(titles(`["$","title",null,{"children":"Html"}]`)).toEqual(["Html"]);
+    expect(titles(`["$","title",null,{}]`)).toEqual(["Page"]);
+  });
+
+  it("leaves out a title without text", () => {
+    const payload = `0:["$","html",null,{"children":[["$","head",null,{"children":[["$","title",null,{}],["$","meta",null,{"name":"a"}]]}],["$","body",null,{"children":["$","title",null,{"children":""}]}]]}]`;
+    expect(extractHeadTagsFromFlight(payload).map((t) => t.tag)).toEqual(["meta"]);
   });
 });

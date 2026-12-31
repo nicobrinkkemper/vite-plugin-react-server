@@ -17,6 +17,7 @@ import { pipeToResponse } from "../helpers/pipeToResponse.js";
 import { isNotFound, isRedirect } from "../router/loaderSignals.js";
 import { flightRedirectLocation } from "../utils/outcomeHeader.js";
 import { createDevShellHeadProvider } from "./devShellHeadProvider.js";
+import { toError } from "../error/toError.js";
 import { routeUnmatchedDevRequest } from "./devPluginShared.js";
 
 /**
@@ -477,6 +478,7 @@ export const configureRequestHandler: ConfigureWorkerRequestHandlerFn =
         const pagePath = routeFiles.type === "error" ? "" : routeFiles.page || "";
         const propsPath =
           routeFiles.type === "error" ? undefined : routeFiles.props || undefined;
+        const errors: Error[] = [];
         const stream = handleRscStream({
           options: {
             ...serialized,
@@ -521,7 +523,8 @@ export const configureRequestHandler: ConfigureWorkerRequestHandlerFn =
             onHmrAccept: () => {},
             onHmrUpdate: () => {},
             onError: () => {},
-            onShellError: () => {},
+            onShellError: (_id: string, error: unknown) =>
+              void errors.push(toError(error)),
           },
           ...shellHandlerOptions,
         } as any);
@@ -532,7 +535,7 @@ export const configureRequestHandler: ConfigureWorkerRequestHandlerFn =
           if (done) break;
           chunks.push(value);
         }
-        return Buffer.concat(chunks);
+        return { payload: Buffer.concat(chunks), errors };
       },
       logger
     );
