@@ -517,6 +517,46 @@ function navigate(url: string) {
 Genuine flight failures (network errors, decode failures on a stream that was
 NOT aborted) still reject and reach the error boundary as before.
 
+#### Hydrating without the router
+
+`startClient` mounts the page for an app that uses the built-in router. An app
+with its own client entry calls `hydrateOrRender`, which resolves the initial
+payload first and then hydrates `root`, or renders into it when it is empty:
+
+```tsx
+"use client";
+import { createReactFetcher, hydrateOrRender } from "vite-plugin-react-server/utils";
+
+const root = document.getElementById("root");
+if (root) {
+  hydrateOrRender(root, async () => (
+    <App initialNode={await createReactFetcher()} />
+  ));
+}
+```
+
+It expects the same shell as `startClient`: `<html>` with exactly two children,
+`<head>` first and `<body>` second, and `root` as the only child of `<body>`
+(see [Client-side navigation](./routing.md#client-side-navigation)). React
+numbers `useId` by the siblings above a component, so `hydrateOrRender` repeats
+the head/body pair above your node. Do not repeat it yourself. `App` must add no
+sibling of the payload and no `useId` of its own, because the server did not
+render `App`.
+
+With another shape the page still hydrates, but its ids differ from the
+server's. Pass `headBodyFork: false` and return the siblings your shell has, with
+`null` for each one. For
+`<html><body><div id="root" /><footer /></body></html>`, which has no `<head>`
+and a footer after `#root`:
+
+```tsx
+hydrateOrRender(
+  root,
+  async () => <>{await createReactFetcher()}{null}</>,
+  { headBodyFork: false }
+);
+```
+
 ### Storybook preset
 
 A Storybook preset that makes a vprs app build and render in Storybook. Referenced as an addon, not imported directly. See [Storybook](./storybook.md).

@@ -285,7 +285,8 @@ the top of the document, and `startClient` hydrates only `#root`. With another
 shape (a second element in `<body>`, no `<head>`) the page still hydrates, but
 its ids differ from the ones in the server's HTML, and a component that finds
 its element by id, such as a menu or a tooltip, finds nothing. A script or
-link can go in `<head>`.
+link can go in `<head>`. An app that must keep another shape can mount with
+[`hydrateOrRender`](./api-reference.md#hydrating-without-the-router) instead.
 
 Then navigate with `Link`, which intercepts internal clicks and fetches the next
 route's flight instead of reloading the page:

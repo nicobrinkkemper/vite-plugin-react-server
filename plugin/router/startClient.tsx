@@ -314,15 +314,7 @@ export function startClient(opts: StartClientOptions = {}): Router<ReactNode> {
         />
       </RouterProvider>
     );
-    // The server renders #root in <body>, the second of <html>'s two children,
-    // and useId counts that fork. Hydration starts below it, so the same fork
-    // is repeated here: null stands in for <head>.
-    return (
-      <>
-        {null}
-        {wrap ? wrap(tree) : tree}
-      </>
-    );
+    return wrap ? wrap(tree) : tree;
   });
 
   return router;
