@@ -527,15 +527,13 @@ export const configureRequestHandler: ConfigureWorkerRequestHandlerFn =
           ...shellHandlerOptions,
         } as any);
         const reader = stream.getReader();
-        const decoder = new TextDecoder();
-        let payload = "";
+        const chunks: Uint8Array[] = [];
         for (;;) {
           const { done, value } = await reader.read();
           if (done) break;
-          payload += decoder.decode(value, { stream: true });
+          chunks.push(value);
         }
-        payload += decoder.decode();
-        return payload;
+        return Buffer.concat(chunks);
       },
       logger
     );
