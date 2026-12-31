@@ -453,7 +453,7 @@ export type ResolvedUserOptions = {
   /**
    * Packages whose internal `"use client"` per-file directives should be
    * honored by the RSC pipeline (Chakra UI, MUI, Mantine, react-aria, …).
-   * When set, the matching node_modules paths bypass the transformer's
+   * When set, their modules with a directive bypass the transformer's
    * node_modules early-return, get added to `optimizeDeps.exclude` so esbuild
    * doesn't strip directives, and get added to `resolve.noExternal` so they
    * land in the server bundle where the transform actually runs.
@@ -964,8 +964,8 @@ export interface StreamPluginOptions<
         /**
          * Pattern to match vendor files, which the RSC transform skips. A
          * vendor module that carries a `"use client"` or `"use server"`
-         * directive, and any module of a package in `clientPackages`, is
-         * still transformed. The pattern is tested against three strings,
+         * directive is still transformed, whether or not its package is in
+         * `clientPackages`. The pattern is tested against three strings,
          * and a match on any counts: the module id as the bundler gives it,
          * the root-relative path with a leading slash
          * (`/node_modules/react/index.js`), and that path from its first

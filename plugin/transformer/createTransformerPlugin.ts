@@ -28,6 +28,7 @@ import { parse as rslParse } from "react-server-loader";
 import { isViteInjectedCode } from "../loader/isViteInjectedCode.js";
 import { isVendorModule } from "./isVendorModule.js";
 import { hasLeadingDirective } from "./hasLeadingDirective.js";
+import { carriesDirective } from "./carriesDirective.js";
 import {
   serverReferenceProxyModule,
   serverReferenceSsrStubModule,
@@ -115,8 +116,8 @@ export const createTransformerPlugin = (
       userOptions.autoDiscover?.vendorPattern ??
         DEFAULT_CONFIG.AUTO_DISCOVER.vendorPattern
     );
-    // Whitelist of node_modules packages that should still go through the
-    // RSC transform — libraries that use the per-file `"use client"`
+    // Whitelist of node_modules packages whose directive modules go through
+    // the RSC transform — libraries that use the per-file `"use client"`
     // convention internally (e.g. @chakra-ui/react). Without this opt-in,
     // their `"use client"` boundaries get inlined into the server bundle
     // and runtime CJS/ESM interop trips on `import { createContext } from
@@ -311,6 +312,19 @@ export const createTransformerPlugin = (
             return null;
           }
           const [, normalizedPath] = resolvedUserOptions.normalizer(id);
+
+          // Most of a client package is modules without a directive (icons,
+          // helpers, barrels), which the transform hands back unchanged. A
+          // project's own name predicate may still claim one.
+          if (
+            isWhitelistedClientPackage &&
+            !runtimeResolvedUserOptions.loader?.isClientComponentByName?.(
+              normalizedPath
+            ) &&
+            !(await carriesDirective(code))
+          ) {
+            return null;
+          }
 
           // Check if this is a built file that doesn't need transformation
           // Normalize paths to handle cross-platform differences
