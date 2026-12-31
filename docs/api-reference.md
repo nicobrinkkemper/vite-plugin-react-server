@@ -42,7 +42,7 @@ export const config = {
 | `htmlWorkerStartupTimeout` | `number` | Timeout in milliseconds for HTML worker startup | `5000` |
 | `rscWorkerStartupTimeout` | `number` | Timeout in milliseconds for RSC worker startup | `5000` |
 | `runner` | `"main" \| "isolated" \| "edge"` | **Required.** The execution paradigm: where react-server executes (see [Configuration → Runner](./configuration.md#runner)); validated against the process condition at config-resolve time. `"edge"` requires `transport: "webpack"` and makes the baked pair the serving artifact; its dev server runs the isolated worker shape (the pair serves prod) | - |
-| `transport` | `"esm" \| "webpack"` | The deploy's flight flavor; `"webpack"` renders the static snapshots through the baked pair and the dev server serves webpack flight, so every surface agrees (see [Configuration → Transport](./configuration.md#transport)) | `"esm"` |
+| `transport` | `"esm" \| "webpack"` | The deploy's flight flavor: `"esm"` for static sites and development, `"webpack"` for production when the app has server actions or renders per request, on Node hosts too. `"webpack"` renders the static snapshots through the baked pair and the dev server serves webpack flight, so every surface agrees; it needs `build.edge` (see [Configuration → Transport](./configuration.md#transport)) | `"esm"` |
 | `onMetrics` | `OnMetrics` | Callback for build metrics (render, worker-startup, module-resolution, edge-bake, inline-flight and ssg-render metrics) | - |
 | `onEvent` | `(event: PluginEvent) => void` | Callback for plugin events | - |
 | `normalizer` | `InputNormalizer` | Custom input normalizer | - |
@@ -227,10 +227,10 @@ interface EdgeBuildConfig {
   // Which RSC transport the baked bundle renders through. "esm" resolves
   // client references via import(moduleBaseURL + id) at request time;
   // "webpack" resolves them through the baked client manifest (closed module
-  // map — the fully self-contained deployment model). Defaults from the
-  // top-level `transport` option when set. Don't mix flavors across one
-  // deploy's routes — see [Edge / Single-Isolate](./edge.md).
-  transport?: "esm" | "webpack"; // Default: "esm"
+  // map — the fully self-contained deployment model). Follows the top-level
+  // `transport` option; set that one, so the snapshots and the per-request
+  // routes of a deploy carry one flavor.
+  transport?: "esm" | "webpack"; // Default: the top-level `transport`
 }
 ```
 

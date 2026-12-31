@@ -37,6 +37,9 @@ dispatches `"use server"` actions through the sealed baked gate, and renders
 dynamic routes per request through the edge bundle's render hook — see
 [Build Output](./build-output.md#using-the-esm-modules-in-a-server):
 
+Build with [`transport: "webpack"`](./configuration.md#transport) for
+production: the rule for any app with server actions or per-request rendering.
+
 ```ts
 // server.ts — plain Node, no framework needed
 import { createServer } from "node:http";
@@ -46,10 +49,11 @@ import {
 } from "vite-plugin-react-server/request-handler";
 import { createEdgeRenderHook } from "vite-plugin-react-server/edge";
 import * as bundle from "./dist/server-edge/render.js";
+import { renderFlightToHtml } from "./dist/server-edge/consumer.js";
 
 const handler = createRequestHandler({
   staticDir: "dist/static",              // prerendered HTML, .rsc, assets
-  render: createEdgeRenderHook(bundle),  // per-request dynamic routes
+  render: createEdgeRenderHook(bundle, { renderFlightToHtml }), // per-request dynamic routes
   action: bundle.handleRouteAction,      // sealed action gate, baked at build
 });
 

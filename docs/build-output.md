@@ -261,16 +261,19 @@ it). That worker is `node:worker_threads`, and the streams it speaks are
 `node:stream` / `MessagePort`, so this shape needs a full Node process. The
 cross-condition worker is also what lets the single-condition ESM transport
 render both halves at all — see [Workers](./internals/workers.md) and
-[How vprs compares](./comparison.md).
+[How vprs compares](./comparison.md). It speaks the esm transport only.
 
 The *single-isolate* shape is the [edge bundle](./edge.md) (`build.edge`, on by
 default): a baked `dist/server-edge/render.js` in which server React is inlined
 at build time, so the render needs **no** `worker_threads` and **no**
 `--conditions` flag — one process, one Web `fetch` handler, flash-free streaming
-SSR included. Which runtimes it reaches is a property of the **transport**
-(`build.edge.transport`): the default esm transport resolves client chunks off
-disk, so it runs on Node-compatible hosts (Node servers, Bun, Vercel/Netlify
-Node functions); the webpack transport additionally bakes a **consumer** bundle
+SSR included. This is the shape to deploy when the app has server actions or
+renders per request, built with `transport: "webpack"` on Node hosts too; the
+default esm transport is for static sites and development (see
+[Configuration → Transport](./configuration.md#transport)). The transport also
+decides which runtimes the bundle can reach: esm resolves client chunks off
+disk, so it only runs on Node-compatible hosts (Node servers, Bun,
+Vercel/Netlify Node functions); the webpack transport additionally bakes a **consumer** bundle
 (`dist/server-edge/consumer.js` — client React plus every client module behind
 a closed registry), and that pair resolves no modules at request time, so it
 also runs on filesystem-less runtimes (Cloudflare Workers, Deno Deploy) via
@@ -281,8 +284,8 @@ all of this only applies once you stand up a dynamic server.
 
 **The pattern for an edge-network deployment is hybrid:** serve `dist/static/`
 from the edge/CDN (instant, global, no runtime) and put dynamic SSR or server
-actions on a function behind it — worker-based, single-isolate on Node, or the
-webpack pair on a Worker, your pick. One constraint on mixing: snapshots and
+actions on a function behind it: the webpack pair, on Node or on a Worker. One
+constraint on mixing: snapshots and
 dynamic routes must carry the same flight flavor. The top-level
 [`transport` option](./configuration.md#transport) guarantees that: with
 `transport: "webpack"` the snapshots themselves render through the baked
@@ -369,7 +372,7 @@ handlers drive), `renderRouteToFlight(url)` (the headless `.rsc` producer),
 `handleRouteAction` (the baked sealed action gate), and its own baked wiring
 (`bootstrapModules`, `clientManifest`, `flightTransport`, …) — so
 `createEdgeRequestHandler(bundle)` needs nothing else on Node. With
-`build.edge.transport: "webpack"`, `consumer.js` exports `renderFlightToHtml`
+`transport: "webpack"`, `consumer.js` exports `renderFlightToHtml`
 with every client module compiled in; passing it makes the pair
 filesystem-free. See [Edge / Single-Isolate](./edge.md).
 

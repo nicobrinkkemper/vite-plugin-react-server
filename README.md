@@ -107,6 +107,11 @@ export default defineConfig({
 });
 ```
 
+This app is a static site, which is what the default `esm` transport is for.
+An app with server actions, or one that renders per request, sets
+`transport: "webpack"` for production: see
+[Choosing a transport](#choosing-a-transport).
+
 vprs now looks for pages in `src/routes`. Put a `page.tsx` there to create `/`:
 
 ```tsx
@@ -346,10 +351,40 @@ traces. If you choose it, include the condition in each Vite script:
 vprs validates the runner against the launch flag when resolving the config.
 `"main"` and `"isolated"` produce the same build output.
 
-`"edge"` uses the webpack transport to bundle both rendering environments
-without Node imports or module resolution at request time. That output can
-run on Cloudflare Workers and Deno. See [Edge / Single-Isolate](./docs/edge.md)
+`"edge"` requires `transport: "webpack"`, which bundles both rendering
+environments without Node imports or module resolution at request time. That
+output can run on Cloudflare Workers and Deno. See [Edge / Single-Isolate](./docs/edge.md)
 for the runtime requirements and handlers.
+
+## Choosing a transport
+
+The transport is the format server components reach the browser in, and how
+the client components they name are loaded:
+
+- **`"esm"`**, the default, for static sites and for development.
+- **`"webpack"`** for production when the app has server actions or renders
+  per request, on a Node server as much as on an edge runtime.
+
+With `"webpack"`, the rendered payload can only name client modules the build
+listed. With `"esm"` it names a path, and whatever is at that path is imported.
+A static site has no server to protect, so it doesn't need the list.
+
+Development has no built list under either transport, so set it for
+production only:
+
+```ts
+vitePluginReactServer({
+  runner: "isolated",
+  moduleBase: "src",
+  routes: { dir: "routes" },
+  transport: process.env.NODE_ENV === "production" ? "webpack" : "esm",
+});
+```
+
+Use the plain `transport: "webpack"` with `runner: "edge"`, which rejects
+`"esm"` in development too. See
+[Configuration](./docs/configuration.md#transport) for how a Node server
+serves the result.
 
 ## Third-party client-component packages
 

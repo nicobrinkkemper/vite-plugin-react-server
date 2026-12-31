@@ -106,6 +106,10 @@ registerServerReference(addTodo, "/src/actions/todos.server.ts", "addTodo");
 
 ## Hosting
 
+An app with server actions sets
+[`transport: "webpack"`](./configuration.md#transport) for its production
+build, on Node hosts too, and dispatches through the baked gate below.
+
 Actions can be dispatched in three ways; the first is what the official demo
 runs and the right default:
 
@@ -148,8 +152,8 @@ for server setup details.
 
 A server action is a callable endpoint. The client POSTs a reference id of the
 form `<base><path>#<export>` and the server runs the matching function. That id
-is attacker-controllable, so resolving it is a trust boundary. vprs renders
-through the ESM transport, which on its own resolves a reference by the path the
+is attacker-controllable, so resolving it is a trust boundary. The ESM
+transport on its own resolves a reference by the path the
 id encodes with only a prefix check, no allowlist, so the boundary has to be
 enforced one level up.
 
