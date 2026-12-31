@@ -27,7 +27,6 @@ import { detectClientModule, analyzeModule } from "react-server-loader/directive
 import { parse as rslParse } from "react-server-loader";
 import { isViteInjectedCode } from "../loader/isViteInjectedCode.js";
 import { isVendorModule } from "./isVendorModule.js";
-import { hasLeadingDirective } from "./hasLeadingDirective.js";
 import { carriesDirective } from "./carriesDirective.js";
 import {
   serverReferenceProxyModule,
@@ -305,7 +304,7 @@ export const createTransformerPlugin = (
           if (
             (isVendorModule(nodeModulesPattern, id, viteRoot) &&
               !isWhitelistedClientPackage &&
-              !hasLeadingDirective(code)) ||
+              !(await carriesDirective(code, { unparseable: false }))) ||
             !modulePattern.test(id) ||
             (!noDist(id) && !isWhitelistedClientPackage)
           ) {
