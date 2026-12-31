@@ -544,10 +544,19 @@ sibling of the payload and no `useId` of its own, because the server did not
 render `App`.
 
 With another shape the page still hydrates, but its ids differ from the
-server's. Pass `headBodyFork: false` and return the siblings your shell has, with
-`null` for each one. For
-`<html><body><div id="root" /><footer /></body></html>`, which has no `<head>`
-and a footer after `#root`:
+server's unless you add the siblings your shell has, with `null` for each one.
+
+A shell that has `<head>` and `<body>` keeps the default and adds only the
+siblings inside `<body>`. For
+`<html><head /><body><div id="root" /><footer /></body></html>`:
+
+```tsx
+hydrateOrRender(root, async () => <>{await createReactFetcher()}{null}</>);
+```
+
+A shell without that pair passes `headBodyFork: false`, which leaves out the
+head/body fork, and adds all of its siblings itself. For
+`<html><body><div id="root" /><footer /></body></html>`, which has no `<head>`:
 
 ```tsx
 hydrateOrRender(
@@ -556,6 +565,12 @@ hydrateOrRender(
   { headBodyFork: false }
 );
 ```
+
+Siblings nest per level: each element between `<html>` and `#root` that has more
+than one child gets a fragment of its own, the outermost first. With a header
+before a `<main>` that holds `#root` and an aside, that is
+`<>{null}<>{node}{null}</></>`. One flat fragment, `<>{null}{node}{null}</>`,
+counts as a single level and gives other ids.
 
 ### Storybook preset
 

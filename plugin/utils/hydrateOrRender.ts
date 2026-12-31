@@ -12,10 +12,10 @@ export interface HydrateOrRenderOptions {
    */
   onError?: (error: unknown) => void;
   /**
-   * Default `true`: `root` is the only child of `<body>`, and `<html>` has
-   * exactly two children, `<head>` and `<body>`. Pass `false` when your shell
-   * has another shape, and return a node that repeats the siblings yours has
-   * around `root` and its ancestors, with `null` for each one.
+   * Default `true`: `<html>` has exactly two children, `<head>` and `<body>`,
+   * and that pair is repeated above your node. Keep it when only the inside of
+   * `<body>` differs. Pass `false` when your shell lacks the pair; your node
+   * then repeats every sibling on the way to `root`, one fragment per level.
    */
   headBodyFork?: boolean;
 }
@@ -37,10 +37,14 @@ export interface HydrateOrRenderOptions {
  * the built-in `Html` renders: `<html>` with exactly two children, `<head>`
  * first and `<body>` second, and `root` as the only child of `<body>`. It
  * repeats that fork above your node; do not add it yourself. With another shape
- * the page still hydrates, but its ids differ from the server's: pass
- * `headBodyFork: false` and add your shell's own siblings. Anything your node
- * puts around the payload must add no sibling and no `useId` of its own, since
- * the server did not render it. An empty `root` is rendered on the client and
+ * the page still hydrates, but its ids differ from the server's unless you add
+ * the siblings yourself, `null` for each one. A shell with the head/body pair
+ * keeps the default and adds only the siblings inside `<body>`; one without it
+ * passes `headBodyFork: false` and adds all of them. Siblings nest per level,
+ * one fragment for each element that has more than one child:
+ * `<>{null}<>{node}{null}</></>`, not `<>{null}{node}{null}</>`. Anything your
+ * node puts around the payload must add no sibling and no `useId` of its own,
+ * since the server did not render it. An empty `root` is rendered on the client and
  * has no server ids to match.
  *
  * `react-dom/client` is imported lazily (in parallel with resolving the node) so
@@ -58,6 +62,11 @@ export interface HydrateOrRenderOptions {
  *     <App initialNode={await createReactFetcher()} />
  *   ));
  * }
+ *
+ * @example
+ * // <html><head /><body><div id="root" /><footer /></body></html>: the pair is
+ * // there, so only the footer is added.
+ * hydrateOrRender(root, async () => <>{await createReactFetcher()}{null}</>);
  *
  * @example
  * // <html><body><div id="root" /><footer /></body></html>: no <head>, and a

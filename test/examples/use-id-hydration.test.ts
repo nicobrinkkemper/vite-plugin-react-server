@@ -88,6 +88,18 @@ startClient({
     : undefined,
 });
 `,
+  // The head/body pair, and a second element in <body>.
+  "src/FooterHtml.tsx": `import * as React from "react";
+export const Html = ({ Root, Page, pageProps, cssFiles }) => (
+  <html>
+    <head><title>{"footer"}</title></head>
+    <body data-custom-html="">
+      <Root as="div" id="root" cssFiles={cssFiles} Page={Page} pageProps={pageProps} />
+      <footer>{"footer"}</footer>
+    </body>
+  </html>
+);
+`,
   // A shell of another shape: no <head>, and a second element in <body>.
   "src/BareHtml.tsx": `import * as React from "react";
 export const Html = ({ Root, Page, pageProps, cssFiles }) => (
@@ -105,7 +117,11 @@ export const Html = ({ Root, Page, pageProps, cssFiles }) => (
   "build.mjs": `import { createBuilder } from "vite";
 import { vitePluginReactServer } from "vite-plugin-react-server";
 const { RUNNER, TRANSPORT, HTML } = process.env;
-const Html = { custom: "src/Html.tsx", bare: "src/BareHtml.tsx" }[HTML];
+const Html = {
+  custom: "src/Html.tsx",
+  footer: "src/FooterHtml.tsx",
+  bare: "src/BareHtml.tsx",
+}[HTML];
 const builder = await createBuilder({
   configFile: false,
   root: process.cwd(),
@@ -172,6 +188,15 @@ const ENTRIES: Record<string, string> = {
     resolve(__dirname, "../../examples/react-router/src/client.tsx"),
     "utf8"
   ),
+  // Only the sibling FooterHtml has in <body>; the head/body pair is repeated.
+  bodySiblings: `"use client";
+import * as React from "react";
+import { createReactFetcher, hydrateOrRender } from "vite-plugin-react-server/utils";
+hydrateOrRender(
+  document.getElementById("root"),
+  async () => <>{await createReactFetcher()}{null}</>
+);
+`,
   // The siblings BareHtml has around #root, and none for the missing <head>.
   ownFork: `"use client";
 import * as React from "react";
@@ -230,6 +255,7 @@ describe.skipIf(!browserAvailable).each(["esm", "webpack"])(
       { html: "custom", entry: "startClient" },
       { html: "default", entry: "hydrateOrRender" },
       { html: "custom", entry: "hydrateOrRender" },
+      { html: "footer", entry: "bodySiblings" },
       { html: "bare", entry: "ownFork" },
     ])("$html Html, $entry", ({ html, entry }) => {
       const dir = join(fixturesDir, `${transport}-${html}-${entry}`);
