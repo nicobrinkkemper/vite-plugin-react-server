@@ -16,8 +16,7 @@ import type { HtmlTagDescriptor } from "vite";
  * client knows what it renders. A reference to a missing, failed or circular row
  * counts as nothing.
  *
- * The payload holds the / page as well: the worker message built in
- * handleRscStream.client.ts does not carry the render's `shell` flag. React
+ * The payload holds the / page as well, when it and its props load. React
  * hoists a <title> that a page renders into the head, so that one is used when
  * the head has none.
  */

@@ -229,6 +229,7 @@ export const handleRscStream: HandleRscStreamFn<"client"> =
       controlPort: controlPort2,
       options: {
         route: route,
+        shell: options.shell,
         url: options.url || "",
         projectRoot: options.projectRoot || process.cwd(),
         moduleBasePath:

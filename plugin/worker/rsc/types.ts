@@ -154,8 +154,8 @@ export type RscRenderOpt = WorkerMessage & {
     HtmlComponent?: any;
     // Pre-resolved props from main thread (for server actions support in dev:ssr)
     resolvedPageProps?: Record<string, unknown>;
-    // Document-only render (dev-shell head-merge): Fragment page; only the
-    // route's props load, for the Html wrapper, which stays real.
+    // Dev-shell head render: a page or props that fail to load are left out,
+    // and the Html wrapper still renders.
     shell?: boolean;
   };
 };

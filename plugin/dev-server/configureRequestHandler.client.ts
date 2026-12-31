@@ -437,7 +437,7 @@ export const configureRequestHandler: ConfigureWorkerRequestHandlerFn =
     server.middlewares.use(handler);
     // port check, should be handled by strictPort
 
-    // Dev-shell head-merge: one full-document (Fragment-page) flight render
+    // Dev-shell head-merge: one full-document flight render of the / route
     // through the SAME worker the route renders use; the head is read from
     // the flight rows (devShellHeadFlight), so no client React and no html
     // worker run in dev. The provider owns caching + the warn-once fallback;
@@ -472,9 +472,8 @@ export const configureRequestHandler: ConfigureWorkerRequestHandlerFn =
         // back to the built-in document wrapper, same as the static build.
         const htmlPath =
           routeFiles.type === "error" ? undefined : routeFiles.html || undefined;
-        // The / route's page and props paths: the worker loads the modules
-        // (never renders the page) so an Html that reads pageProps gets the
-        // / route's props.
+        // The / route's page and props paths: an Html that reads pageProps
+        // gets that route's props, and a <title> the page renders counts.
         const pagePath = routeFiles.type === "error" ? "" : routeFiles.page || "";
         const propsPath =
           routeFiles.type === "error" ? undefined : routeFiles.props || undefined;
@@ -501,7 +500,7 @@ export const configureRequestHandler: ConfigureWorkerRequestHandlerFn =
             resolvedPageProps: undefined,
             // The app Root is skipped: the shell wants the Html component's
             // head only, and a Root may reach for request/props context that
-            // a Fragment-page render does not have.
+            // this render does not have.
             rootPath: undefined,
             htmlPath,
             HtmlComponent: undefined,
