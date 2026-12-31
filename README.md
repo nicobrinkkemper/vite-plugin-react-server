@@ -365,9 +365,9 @@ the client components they name are loaded:
 - **`"webpack"`** for production when the app has server actions or renders
   per request, on a Node server as much as on an edge runtime.
 
-With `"webpack"`, the rendered payload can only name client modules the build
-listed. With `"esm"` it names a path, and whatever is at that path is imported.
-A static site has no server to protect, so it doesn't need the list.
+Action ids are checked against a sealed list under both transports, and server
+references in action arguments are refused. `"webpack"` additionally limits
+client modules to a list the build wrote.
 
 Development has no built list under either transport, so set it for
 production only:

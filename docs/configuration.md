@@ -147,7 +147,7 @@ components: { Html: MyHtml },
 
 For the conventional setup — an `index.html` with `<script type="module" src="/src/client.tsx">` (or similar) — you do **not** need to set `clientEntry`. vprs leaves that file to Vite's own entry-point discovery and won't add it as a duplicate input, even if the file carries a `"use client"` directive.
 
-Set `clientEntry` only when the client entry isn't referenced from `index.html` and needs to be picked up another way. With `transport: "webpack"`, load the entry from `index.html` instead: naming a `"use client"` entry here fails that build.
+Set `clientEntry` only when the client entry isn't referenced from `index.html` and needs to be picked up another way. Naming an entry `index.html` already loads is a mistake: an `"esm"` build then warns that per-request documents will not hydrate. With `transport: "webpack"`, load the entry from `index.html` instead: naming a `"use client"` entry here fails that build.
 
 ## Runner
 
@@ -262,13 +262,13 @@ The deploy's RSC flight flavor. One rule picks it:
 - **`"webpack"`** for production when the app has server actions or renders per
   request, on a Node host as much as on an edge runtime.
 
-The reason is the module map. With `"webpack"` the build writes down every
-client module, and rendering a reference that is not on that list is an error,
-so neither the server nor the browser is sent to a module the build did not
-list. With `"esm"` a reference is a path under `moduleBaseURL` that is imported
-as it stands. A static site has no server at runtime, so it has nothing to
-close off. (Which *server actions* can be called is a closed list under both:
-see [Server Actions → Security](./server-actions.md#security).)
+Action ids are checked against a sealed list under both transports, and server
+references in action arguments are refused (see
+[Server Actions → Security](./server-actions.md#security)). `"webpack"`
+additionally limits client modules to a list the build wrote: rendering a
+reference that is not on it is an error. With `"esm"` a client reference is a
+path under `moduleBaseURL`, taken from what the build registered rather than
+from the request, and imported without a second check.
 
 The option is a plain value, so setting it per mode is ordinary JavaScript,
 and this is the config that follows the rule:

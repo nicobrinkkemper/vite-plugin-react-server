@@ -63,3 +63,8 @@ npm run edge      # node edge-server.mjs → http://localhost:8787
 handler directly. `minify` is set to `false` here so the baked bundle stays
 readable — leave it on (the default) for real deploys. See
 [docs/edge.md](../../docs/edge.md).
+
+This is a demo of the default `"esm"` transport, and `edge-server.mjs` serves
+only that. An app with server actions or per-request rendering sets
+`transport: "webpack"` for production: see
+[Transport](../../docs/configuration.md#transport) for the option and its server.

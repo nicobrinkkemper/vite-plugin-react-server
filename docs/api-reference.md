@@ -234,10 +234,12 @@ interface EdgeBuildConfig {
 }
 ```
 
-Drive the baked `render.js` with `createEdgeHandler` from
-`vite-plugin-react-server/stream`: `renderRouteToDocument` for a flash-free
-inline-flight document, `handleRouteAction` for the baked server-action gate, or
-the low-level `renderRouteToFlight` producer.
+Serve the baked `render.js` with `createEdgeRequestHandler(bundle, { renderFlightToHtml })`
+from `vite-plugin-react-server/edge`, where `renderFlightToHtml` comes from the
+`consumer.js` a webpack build writes next to it. It renders the document through
+`renderRouteToDocument` and dispatches server actions through `handleRouteAction`.
+`createEdgeHandler` from `vite-plugin-react-server/stream` drives the low-level
+`renderRouteToFlight` producer by hand, for an `"esm"` bundle.
 
 ### CssConfig
 

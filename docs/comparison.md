@@ -132,11 +132,11 @@ process is a startup error instead of a silent difference.
 
 ## Is the ESM transport safe in production?
 
-For a static site, yes: there is no server at runtime. When the app has server
-actions or renders per request, use
-[`transport: "webpack"`](./configuration.md#transport) in production, on Node
-hosts too: the build lists every client module, and rendering a reference that
-is not on the list is an error.
+Yes. Action ids are checked against a sealed list under both transports, and
+server references in action arguments are refused. For production with server
+actions or per-request rendering, still pick
+[`transport: "webpack"`](./configuration.md#transport), on Node hosts too: it
+additionally limits client modules to a list the build wrote.
 
 A fair question, because `react-server-dom-esm` is published with a warning that
 it is for internal testing, not production. That warning is about the transport

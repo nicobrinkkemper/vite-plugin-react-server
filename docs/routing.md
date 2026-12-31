@@ -239,7 +239,9 @@ routes: {
 
 `/greet/ada` and `/greet/grace` are prerendered into the static build. Any *other*
 name still renders live per request on a server or at the edge — the same route,
-resolved at request time. You choose per route; you don't choose per app.
+resolved at request time. You choose per route; you don't choose per app. An app
+that renders any route per request sets `transport: "webpack"` for production:
+see [Transport](./configuration.md#transport).
 
 ## Client-side navigation
 

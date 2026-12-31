@@ -303,9 +303,11 @@ production (Vercel's `includeFiles` glob skips dot-dirs, and its tracer will not
 follow a JSON import). Baking it into the module the server already imports
 leaves nothing extra to ship.
 
-Only when driving `createEdgeHandler` yourself do you pass them by hand:
+Only when driving `createEdgeHandler` yourself, on an `"esm"` bundle, do you
+pass them by hand:
 
 ```ts
+// "esm" bundle only; a webpack bundle goes through createEdgeRequestHandler
 import * as bundle from "./dist/server-edge/render.js";
 
 createEdgeHandler({
@@ -348,7 +350,10 @@ The `examples/hello-world` example ships a complete one — see
 `renderRouteToDocument`, so `GET /` is a full HTML document from the `Html`
 component, not the partial markup from `renderRouteToFlight`. The `<title>`
 in that example's `index.html` is the dev tab only and is not part of this
-document:
+document. The example is a demo of the default `"esm"` build and drives
+`createEdgeHandler` by hand, so it does not serve a `transport: "webpack"`
+build; for that, use the server under
+[Serve it](#serve-it-createedgerequesthandler):
 
 ```bash
 cd examples/hello-world
@@ -369,7 +374,7 @@ renderRouteToDocument(url, { request, platform, cssFiles, globalCss }): Promise<
 }>
 ```
 
-`createEdgeHandler`'s **document mode** drives it: it renders `full` to a complete
+`createEdgeRequestHandler` drives it, under either transport: it renders `full` to a complete
 HTML document and delivers `headless` inline, so the browser hydrates in place.
 Its `inlineFlight` option picks the delivery: `"blob"` (default) buffers the
 document and splices the whole flight in as one `<script id="vprs-flight">`;
@@ -379,19 +384,20 @@ buffering, TTFB is the shell flush. Under a script-src CSP pass `nonce`: the
 interleaved scripts are executable and are stamped with it.
 
 ```ts
-const handler = createEdgeHandler({
-  // Spread opts. The handler passes `{ request, platform }` so a loader can
-  // read cookies, headers, and host bindings along with `cssFiles`.
-  renderDocument: (url, opts) =>
-    renderRouteToDocument(url, { ...opts, cssFiles }),
-  moduleBaseURL: pathToFileURL(join(buildDir, "client")).href + "/", // ssr bundle, on disk
-  bootstrapModules: ["/" + clientEntry],
+import * as bundle from "./dist/server-edge/render.js";
+import { renderFlightToHtml } from "./dist/server-edge/consumer.js"; // transport: "webpack"
+import { createEdgeRequestHandler } from "vite-plugin-react-server/edge";
+
+const handler = createEdgeRequestHandler(bundle, {
+  renderFlightToHtml,
+  inlineFlight: "stream", // default: what `build.inlineFlight` was built with
 });
 ```
 
-> The in-process render decodes the flight under client React and resolves
+> With `consumer.js` the client components are compiled in. Without it, the
+> in-process render decodes the flight under client React and resolves
 > client-component references by importing them from the **ssr bundle**
-> (`dist/client`) — so `moduleBaseURL` here is that directory as a **file URL**,
+> (`dist/client`) — so the baked `moduleBaseURL` is that directory as a **file URL**,
 > not the browser's HTTP base. The browser hydrates from its own base separately;
 > the client-component filenames are hash-identical across `dist/client` and
 > `dist/static`, so the same refs resolve on both sides.
@@ -418,13 +424,14 @@ path never disk-imports the transport.
 
 ```ts
 import { createRequestHandler } from "vite-plugin-react-server/request-handler";
-
-const { renderRouteToDocument, handleRouteAction } = await import(edgeBundleUrl);
+import { createEdgeRenderHook } from "vite-plugin-react-server/edge";
+import * as bundle from "./dist/server-edge/render.js";
+import { renderFlightToHtml } from "./dist/server-edge/consumer.js";
 
 const handler = createRequestHandler({
-  staticDir,
-  action: (request) => handleRouteAction(request, { projectRoot }), // baked gate (a function)
-  render: async (pathname, request) => { /* renderDocument for dynamic routes */ },
+  staticDir: "dist/static",
+  action: bundle.handleRouteAction, // baked gate (a function)
+  render: createEdgeRenderHook(bundle, { renderFlightToHtml }), // dynamic routes
 });
 ```
 
@@ -460,9 +467,8 @@ import "./start.js";
   SSR without `worker_threads` or a `--conditions` flag. Build it with
   `transport: "webpack"` and serve it with the baked consumer, on Node as on
   Cloudflare Workers / Deno Deploy.
-- **Stick with the default** worker-based build for Node servers that already
-  run under `--conditions react-server`, or for purely static (SSG) hosting —
-  the edge bundle is an extra artifact you do not need there.
+- **Skip it** for purely static (SSG) hosting: the edge bundle is an extra
+  artifact you do not need there.
 
 ## Limitations
 

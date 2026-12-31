@@ -35,6 +35,11 @@ npm run build    # dist/static + dist/client + dist/server-edge
 npm run edge     # serve the build; open http://localhost:8788
 ```
 
+The example keeps the default `"esm"` transport, and `edge-server.mjs` serves
+only that. An app that renders per request in production sets
+`transport: "webpack"`: see
+[Transport](../../docs/configuration.md#transport) for the option and its server.
+
 `useParams()` / `useLocation()` are **client-only** — they require the
 `RouterProvider` that `startClient` adds at hydration, so don't call them in a
 component that renders during SSR/prerender. Read params from the loader

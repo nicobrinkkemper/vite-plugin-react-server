@@ -108,7 +108,10 @@ registerServerReference(addTodo, "/src/actions/todos.server.ts", "addTodo");
 
 An app with server actions sets
 [`transport: "webpack"`](./configuration.md#transport) for its production
-build, on Node hosts too, and dispatches through the baked gate below.
+build, on Node hosts too, and dispatches through the baked gate, the first of
+the three ways below. The other two do not use the client module list a webpack
+build writes, and the second answers in the `"esm"` format by default, which the
+browser code of a webpack build cannot read.
 
 Actions can be dispatched in three ways; the first is what the official demo
 runs and the right default:
