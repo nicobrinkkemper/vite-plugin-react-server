@@ -1,9 +1,15 @@
-// Exported under an alias, since an export name may be a word no const can
-// have (`export { del as delete }`).
-const exportStatement = (exportName: string, value: string, index: number): string =>
+// The words a module cannot declare a const under, but can export as
+// (`export { del as delete }`).
+const RESERVED =
+  /^(?:arguments|await|break|case|catch|class|const|continue|debugger|delete|do|else|enum|eval|export|extends|false|finally|for|function|if|implements|import|in|instanceof|interface|let|new|null|package|private|protected|public|return|static|super|switch|this|throw|true|try|typeof|var|void|while|with|yield)$/;
+
+// A default export's reference id stays `#default`.
+const exportStatement = (exportName: string, value: string): string =>
   exportName === "default"
     ? `export default ${value};`
-    : `const $$ref${index} = ${value};\nexport { $$ref${index} as ${exportName} };`;
+    : RESERVED.test(exportName)
+      ? `const $$${exportName} = ${value};\nexport { $$${exportName} as ${exportName} };`
+      : `export const ${exportName} = ${value};`;
 
 /**
  * The browser module that stands in for a "use server" module: one
@@ -23,11 +29,10 @@ export const serverReferenceProxyModule = (
     `import { createServerReference } from "react-server-dom-esm/client.browser";`,
     `import { createCallServer } from "vite-plugin-react-server/utils";`,
     `const callServer = createCallServer(${JSON.stringify(viteBase)});`,
-    ...exportNames.map((n, i) =>
+    ...exportNames.map((n) =>
       exportStatement(
         n,
-        `createServerReference(${JSON.stringify(`${hostedId}#${n}`)}, callServer)`,
-        i
+        `createServerReference(${JSON.stringify(`${hostedId}#${n}`)}, callServer)`
       )
     ),
   ].join("\n");
@@ -41,13 +46,12 @@ export const serverReferenceSsrStubModule = (
   exportNames: readonly string[]
 ): string =>
   exportNames
-    .map((n, i) =>
+    .map((n) =>
       exportStatement(
         n,
         `() => { throw new Error(${JSON.stringify(
           `Server function "${n}" cannot run during SSR; it executes in the browser via a server reference.`
-        )}); }`,
-        i
+        )}); }`
       )
     )
     .join("\n");

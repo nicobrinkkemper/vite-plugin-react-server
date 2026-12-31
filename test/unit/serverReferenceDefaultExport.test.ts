@@ -48,7 +48,10 @@ export { del as delete };
       node.type === "ExportDefaultDeclaration"
         ? ["default"]
         : node.type === "ExportNamedDeclaration"
-          ? node.specifiers.map((s: any) => s.exported.name)
+          ? [
+              ...(node.declaration?.declarations ?? []).map((d: any) => d.id.name),
+              ...node.specifiers.map((s: any) => s.exported.name),
+            ]
           : []
     );
 
