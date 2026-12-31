@@ -501,4 +501,51 @@ describe.skipIf(!browserAvailable)("redirects under a base: built app", () => {
       await response.body?.cancel();
     });
   });
+
+  it.skipIf(mainLeg)(
+    "the edge handler's own routeBase and rscOutputPath win over the baked ones",
+    async () => {
+      const { createEdgeRequestHandler } = await import(
+        "vite-plugin-react-server/edge"
+      );
+      const bundle = await importBuilt("server-edge/render.js");
+      const { renderFlightToHtml } = await importBuilt(
+        "server-edge/consumer.js"
+      );
+      const locations = async (
+        overrides: { routeBase?: string; rscOutputPath?: string },
+        flight: string
+      ) => {
+        const handler = createEdgeRequestHandler(bundle, {
+          renderFlightToHtml,
+          ...overrides,
+        });
+        const action = await handler(
+          new Request("http://localhost/", {
+            method: "POST",
+            headers: {
+              "content-type": "text/plain",
+              "x-rsc-action": "src/actions.server.ts#go",
+            },
+            body: JSON.stringify(["/app/x"]),
+          })
+        );
+        const loader = await handler(
+          new Request(`http://localhost/old/own/${flight}`)
+        );
+        return [action, loader].map((r) => r.headers.get("location"));
+      };
+
+      expect(await locations({}, FLIGHT)).toEqual([
+        `/app/app/x/${FLIGHT}`,
+        `/app/app/x/${FLIGHT}`,
+      ]);
+      expect(
+        await locations(
+          { routeBase: "/other/", rscOutputPath: "other.rsc" },
+          "other.rsc"
+        )
+      ).toEqual(["/other/app/x/other.rsc", "/other/app/x/other.rsc"]);
+    }
+  );
 });
