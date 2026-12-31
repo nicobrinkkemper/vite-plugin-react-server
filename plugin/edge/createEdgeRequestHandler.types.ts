@@ -37,7 +37,12 @@ export type EdgeBundleExports = {
    */
   handleRouteAction?: (
     request: Request,
-    opts?: { projectRoot?: string; platform?: unknown[] }
+    opts?: {
+      projectRoot?: string;
+      platform?: unknown[];
+      routeBase?: string;
+      rscOutputPath?: string;
+    }
   ) => Promise<Response>;
   /** `bootstrapModules`: the content-hashed browser entry, baked at build time. */
   bootstrapModules?: string[];
@@ -66,6 +71,13 @@ export type EdgeBundleExports = {
    * `"blob"` default.
    */
   inlineFlight?: false | "blob" | "stream";
+  /**
+   * `routeBase`: Vite's `base` at build time, which a `redirect()` target goes
+   * under. Absent on older bundles, whose redirects are app-relative.
+   */
+  routeBase?: string;
+  /** `rscOutputPath`: the build's flight file name (`build.rscOutputPath`). */
+  rscOutputPath?: string;
 };
 
 /**
@@ -112,7 +124,7 @@ export type CreateEdgeRequestHandlerOptions = Omit<
   actionHeader?: string;
   /**
    * Filename the client router fetches a route's flight from.
-   * @default "index.rsc"
+   * @default the bundle's `build.rscOutputPath`, else "index.rsc"
    */
   rscOutputPath?: string;
 };

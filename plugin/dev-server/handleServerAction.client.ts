@@ -23,7 +23,7 @@ import type { HandleWorkerServerActionFn } from "../react-client/types.js";
  * @param logger - The Vite logger
  */
 export const handleServerAction: HandleWorkerServerActionFn =
-  async function _handleWorkerServerAction(req, res, worker, logger) {
+  async function _handleWorkerServerAction(req, res, worker, logger, redirect) {
     let messageHandler: MessageHandler<RscChunkOutputMessage> | null = null;
 
     const passThrough = createServerActionStream(res);
@@ -67,7 +67,8 @@ export const handleServerAction: HandleWorkerServerActionFn =
               },
               passThrough,
               res,
-              logger
+              logger,
+              redirect
             );
             if (messageHandler) {
               cleanupServerAction(passThrough, worker, messageHandler, res);

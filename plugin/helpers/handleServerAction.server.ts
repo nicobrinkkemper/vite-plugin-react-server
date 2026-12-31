@@ -254,13 +254,18 @@ export async function resolveAndExecuteServerAction(
  * outcome (flight envelope when a codec exists, legacy JSON otherwise).
  */
 function actionSignalOutcome(
-  error: unknown
+  error: unknown,
+  options: ServerActionHandlerOptions
 ): { status: number; headers: Record<string, string> } | null {
   if (isRedirect(error)) {
     return {
       status: 303,
       headers: {
-        location: flightRedirectLocation(error.to),
+        location: flightRedirectLocation(
+          error.to,
+          options.rscOutputPath,
+          options.routeBase ?? options.base ?? options.moduleBaseURL
+        ),
         [OUTCOME_HEADER]: OUTCOME.redirect,
       },
     };
@@ -394,7 +399,7 @@ export async function handleServerAction(
   } catch (error: unknown) {
     // Loader-signal outcomes (redirect() / notFound() thrown by the action)
     // answer the transaction, they are not failures.
-    const signal = actionSignalOutcome(error);
+    const signal = actionSignalOutcome(error, options);
     if (signal) {
       res.statusCode = signal.status;
       for (const [key, value] of Object.entries(signal.headers)) {
@@ -484,7 +489,7 @@ export async function handleServerActionRequest(
   } catch (error: unknown) {
     // Loader-signal outcomes (redirect() / notFound() thrown by the action)
     // answer the transaction, they are not failures.
-    const signal = actionSignalOutcome(error);
+    const signal = actionSignalOutcome(error, options);
     if (signal) {
       return new Response(null, { status: signal.status, headers: signal.headers });
     }
@@ -532,6 +537,7 @@ export async function handleServerActionWithViteServer(
     transport?: "esm" | "webpack";
     moduleBasePath?: string;
     moduleBaseURL?: string;
+    build?: { rscOutputPath?: string };
   }
 ): Promise<void> {
   // Use server environment runner for proper react-server condition handling
@@ -556,6 +562,8 @@ export async function handleServerActionWithViteServer(
     transport: handlerOptions.transport,
     moduleBasePath: handlerOptions.moduleBasePath,
     moduleBaseURL: handlerOptions.moduleBaseURL,
+    routeBase: server.config.base,
+    rscOutputPath: handlerOptions.build?.rscOutputPath,
     // Dev serves live source via the runner; never auto-seal against a possibly
     // stale built manifest on disk.
     devOpen: true,

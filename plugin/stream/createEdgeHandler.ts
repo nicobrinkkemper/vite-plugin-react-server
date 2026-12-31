@@ -6,6 +6,7 @@ import { injectInlineFlightIntoHtml } from "../utils/inlineFlight.js";
 import { interleaveFlightIntoHtmlStream } from "./interleaveFlightIntoHtml.js";
 import { isUnknownRoute } from "./unknownRoute.js";
 import { isNotFound, isRedirect } from "../router/loaderSignals.js";
+import { redirectLocation } from "../utils/outcomeHeader.js";
 
 /** Drain a Web ReadableStream of bytes into a single Uint8Array. */
 async function collectBytes(
@@ -69,6 +70,7 @@ export const createEdgeHandler: CreateEdgeHandlerFn = function createEdgeHandler
     clientManifest,
     renderFlightToHtml,
     inlineFlight = "blob",
+    routeBase,
   } = options;
 
   if (!render && !renderDocument) {
@@ -130,7 +132,7 @@ export const createEdgeHandler: CreateEdgeHandlerFn = function createEdgeHandler
         if (isRedirect(error)) {
           return new Response(null, {
             status: error.status,
-            headers: { location: error.to },
+            headers: { location: redirectLocation(error.to, routeBase) },
           });
         }
         if (isNotFound(error)) return notFound(url, request);
@@ -183,7 +185,7 @@ export const createEdgeHandler: CreateEdgeHandlerFn = function createEdgeHandler
       if (isRedirect(error)) {
         return new Response(null, {
           status: error.status,
-          headers: { location: error.to },
+          headers: { location: redirectLocation(error.to, routeBase) },
         });
       }
       if (isNotFound(error)) return notFound(url, request);

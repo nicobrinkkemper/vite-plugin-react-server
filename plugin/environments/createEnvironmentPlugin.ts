@@ -513,6 +513,14 @@ export const createEnvironmentPlugin: VitePluginFn = (options): Plugin => {
         root: userOptions.projectRoot,
         ...config,
         ...jsxOverride,
+        // Dev builds the browser's import.meta.env from the root define alone;
+        // the environments' own define never reaches it.
+        define: {
+          ...config.define,
+          "import.meta.env.RSC_OUTPUT_PATH": JSON.stringify(
+            userOptions.build.rscOutputPath
+          ),
+        },
         environments,
         builder: {
           async buildApp(builder: ViteBuilder) {
@@ -549,6 +557,7 @@ export const createEnvironmentPlugin: VitePluginFn = (options): Plugin => {
               userOptions,
               projectRoot: userOptions.projectRoot,
               logger,
+              viteBase: config.base,
             });
             // Step 6: transport:"webpack" — re-render the prerendered
             // snapshots through the pair just baked, so the static surface

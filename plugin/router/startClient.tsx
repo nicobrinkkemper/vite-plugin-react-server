@@ -186,7 +186,7 @@ function RouteView({
         // load so the server's real response shows instead of the old view
         // staying pending forever.
         if (!cancelled && router.getState().url === target) {
-          window.location.assign(target);
+          window.location.assign(router.toHref(target));
         }
       },
     );
@@ -291,7 +291,11 @@ export function startClient(opts: StartClientOptions = {}): Router<ReactNode> {
   });
   followRedirect = (response) => {
     if (!response.redirected || !response.ok) return;
-    const finalRoute = routeFromFlightUrl(response.url, stripBase);
+    const finalRoute = routeFromFlightUrl(
+      response.url,
+      stripBase,
+      env.RSC_OUTPUT_PATH
+    );
     if (finalRoute !== router.getState().url) {
       router.navigate(finalRoute, { replace: true });
     }

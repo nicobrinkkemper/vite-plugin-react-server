@@ -81,7 +81,8 @@ export function createEdgeRenderHook(
 ): EdgeRenderHook {
   const {
     dynamic,
-    rscOutputPath = DEFAULT_RSC_OUTPUT_PATH,
+    rscOutputPath = bundle.rscOutputPath ?? DEFAULT_RSC_OUTPUT_PATH,
+    routeBase = bundle.routeBase,
     projectRoot: _projectRoot,
     actionHeader: _actionHeader,
     onNotFound: _onNotFound,
@@ -106,6 +107,7 @@ export function createEdgeRenderHook(
       ({ createEdgeHandler }) =>
         createEdgeHandler({
           ...edgeOptions,
+          routeBase,
           renderDocument: (url, opts) =>
             bundle.renderRouteToDocument(url, {
               ...opts,
@@ -182,7 +184,11 @@ export function createEdgeRenderHook(
           return new Response(null, {
             status: error.status,
             headers: {
-              location: flightRedirectLocation(error.to, rscOutputPath),
+              location: flightRedirectLocation(
+                error.to,
+                rscOutputPath,
+                routeBase
+              ),
             },
           });
         }
@@ -245,7 +251,7 @@ export function createEdgeRequestHandler(
     projectRoot,
     actionHeader = "x-rsc-action",
     onNotFound,
-    rscOutputPath = DEFAULT_RSC_OUTPUT_PATH,
+    rscOutputPath = bundle.rscOutputPath ?? DEFAULT_RSC_OUTPUT_PATH,
   } = options;
 
   const render = createEdgeRenderHook(bundle, options);
@@ -261,7 +267,15 @@ export function createEdgeRequestHandler(
       request.headers.get(actionHeader) &&
       bundle.handleRouteAction
     ) {
-      return bundle.handleRouteAction(request, { projectRoot, platform });
+      return bundle.handleRouteAction(request, {
+        projectRoot,
+        platform,
+        // Only when set: the bundle's own baked values stand otherwise.
+        ...(options.routeBase !== undefined && { routeBase: options.routeBase }),
+        ...(options.rscOutputPath !== undefined && {
+          rscOutputPath: options.rscOutputPath,
+        }),
+      });
     }
 
     if (request.method === "GET" || request.method === "HEAD") {

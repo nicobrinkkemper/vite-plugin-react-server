@@ -47,6 +47,7 @@ export type HandleServerActionFn = (
     | "transport"
     | "projectRoot"
     | "loader"
+    | "build"
   >
 ) => Promise<void>;
 

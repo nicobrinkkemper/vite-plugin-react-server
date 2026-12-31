@@ -64,7 +64,8 @@ export function writeServerActionOutcome(
   },
   passThrough: PassThrough,
   res: ServerResponse,
-  logger?: Logger
+  logger?: Logger,
+  redirect: Pick<ServerActionHandlerOptions, "routeBase" | "rscOutputPath"> = {}
 ): void {
   if (message.error) {
     const err = toError(message.error) as Error & {
@@ -74,7 +75,11 @@ export function writeServerActionOutcome(
     if (isRedirect(err)) {
       res.statusCode = 303;
       res.removeHeader("Content-Type");
-      res.setHeader("location", flightRedirectLocation(err.to ?? "/"));
+      res.setHeader("location", flightRedirectLocation(
+          err.to ?? "/",
+          redirect.rscOutputPath,
+          redirect.routeBase
+        ));
       res.setHeader(OUTCOME_HEADER, OUTCOME.redirect);
       return;
     }
@@ -163,7 +168,11 @@ export async function delegateServerActionToWorker(
           cleanupServerAction(passThrough, options.worker!, messageHandler, res);
         }
       } else if (message.type === "SERVER_ACTION_RESPONSE") {
-        writeServerActionOutcome(message, passThrough, res, options.logger);
+        writeServerActionOutcome(message, passThrough, res, options.logger, {
+          routeBase:
+            options.routeBase ?? options.base ?? options.moduleBaseURL,
+          rscOutputPath: options.rscOutputPath,
+        });
         if (messageHandler) {
           cleanupServerAction(passThrough, options.worker!, messageHandler, res);
         }
@@ -212,6 +221,7 @@ export async function handleServerActionWithViteServer(
     verbose?: boolean;
     projectRoot: string;
     worker?: Worker;
+    build?: { rscOutputPath?: string };
   }
 ): Promise<void> {
   return delegateServerActionToWorker(req, res, {
@@ -219,6 +229,8 @@ export async function handleServerActionWithViteServer(
     verbose: handlerOptions.verbose,
     logger: server.config.customLogger || server.config.logger,
     worker: handlerOptions.worker,
+    routeBase: server.config.base,
+    rscOutputPath: handlerOptions.build?.rscOutputPath,
   });
 }
 

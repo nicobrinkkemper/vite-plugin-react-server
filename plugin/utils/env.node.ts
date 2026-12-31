@@ -19,6 +19,9 @@ export const env = {
   get PUBLIC_ORIGIN() {
     return p?.["VITE_PUBLIC_ORIGIN"] ?? "";
   },
+  // Only the browser fetches a flight by its file name; config never mirrors
+  // `build.rscOutputPath` into process.env, so this is the default.
+  RSC_OUTPUT_PATH: "index.rsc",
   get DEV() {
     return p?.["NODE_ENV"] !== "production";
   },
