@@ -1,6 +1,5 @@
 import { logError, toError } from "../error/index.js";
-import { join } from "node:path";
-import { isPathWithin } from "./isPathWithin.js";
+import { resolveDevActionPath } from "./resolveDevActionPath.js";
 import {
   createServerActionContext,
   type ServerActionContext,
@@ -484,14 +483,13 @@ export function resolveServerAction(
 
   // Convert the server action ID to a file path
   const actionPath = filePath.startsWith("/") ? filePath.slice(1) : filePath;
-  const fullPath = join(projectRoot, actionPath);
+  const fullPath = resolveDevActionPath(projectRoot, actionPath);
 
-  // Containment guard: the id is client-supplied, and `join` collapses `../`, so
-  // a crafted id could otherwise resolve outside the project root and be imported
-  // and invoked. Reject anything that escapes projectRoot. (This is defense in
+  // Containment guard: the id is client-supplied, so a crafted one could
+  // otherwise be imported and invoked from anywhere. (This is defense in
   // depth; resolving against the build's server manifest is the stronger gate —
   // see docs/server-actions.md and bead i0j.)
-  if (!isPathWithin(projectRoot, fullPath)) {
+  if (!fullPath) {
     throw new Error(
       `Server action id resolves outside the project root: ${id}`
     );

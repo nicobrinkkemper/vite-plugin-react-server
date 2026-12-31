@@ -36,6 +36,8 @@ export function Counter() {
   [`node_modules/${name}/actions.js`]: `"use server";
 export async function save(value) { return "${name} server-only " + value; }
 export default async function reset() { return "${name} server-only reset"; }
+async function del() { return "${name} server-only delete"; }
+export { del as delete };
 `,
 });
 
@@ -63,23 +65,29 @@ export const Page = () => <div><Kit /><Plain /><Toolbar /></div>;
 };
 
 describe.each([
-  { how: "pre-bundled", exclude: [] as string[], port: 3191 },
-  { how: "served as their own files", exclude: packages, port: 3192 },
-])("directives of dependencies in dev, $how", ({ exclude, port }) => {
-  const root = resolve(__dirname, `../fixtures/dependency-directives-${port}.test`);
+  { how: "pre-bundled", exclude: [] as string[], port: 3191, hoisted: false },
+  { how: "served as their own files", exclude: packages, port: 3192, hoisted: false },
+  { how: "pre-bundled, hoisted", exclude: [] as string[], port: 3193, hoisted: true },
+  { how: "served as their own files, hoisted", exclude: packages, port: 3194, hoisted: true },
+])("directives of dependencies in dev, $how", ({ exclude, port, hoisted }) => {
+  // Where node_modules is: the project itself, or the monorepo above it.
+  const install = resolve(__dirname, `../fixtures/dependency-directives-${port}.test`);
+  const root = hoisted ? join(install, "apps/web") : install;
   const origin = `http://localhost:${port}`;
   let server: ViteDevServer;
 
   beforeAll(async () => {
-    await rm(root, { recursive: true, force: true });
+    await rm(install, { recursive: true, force: true });
+    await mkdir(root, { recursive: true });
     await setupIndexHTML(root);
     for (const [file, code] of Object.entries(files)) {
-      await mkdir(resolve(root, file, ".."), { recursive: true });
-      await writeFile(resolve(root, file), code);
+      const target = resolve(file.startsWith("node_modules/") ? install : root, file);
+      await mkdir(resolve(target, ".."), { recursive: true });
+      await writeFile(target, code);
     }
     await symlink(
       resolve(__dirname, "../.."),
-      resolve(root, "node_modules/vite-plugin-react-server"),
+      resolve(install, "node_modules/vite-plugin-react-server"),
       "dir"
     ).catch(() => {});
     server = await createServer({
@@ -103,7 +111,7 @@ describe.each([
           props: () => `src/page/props.ts`,
         }),
       ],
-      server: { port },
+      server: { port, fs: { allow: [resolve(__dirname, "../..")] } },
     });
     await server.listen();
   }, 60_000);
@@ -117,7 +125,7 @@ describe.each([
       }),
     ]);
     clearTimeout(timer);
-    await rm(root, { recursive: true, force: true });
+    await rm(install, { recursive: true, force: true });
   }, 30_000);
 
   // Every module the browser loads for the Toolbar's imports of the packages,
@@ -145,7 +153,7 @@ describe.each([
       expect(urls).toContainEqual(
         expect.stringMatching(
           exclude.length > 0
-            ? new RegExp(`^/node_modules/${name}/actions\\.js\\?v=`)
+            ? new RegExp(`/node_modules/${name}/actions\\.js\\?v=`)
             : new RegExp(`^/node_modules/\\.vite/deps/${name}\\.js\\?v=`)
         )
       );
@@ -159,13 +167,14 @@ describe.each([
     for (const [exportName, args, result] of [
       ["save", [7], `${name} server-only 7`],
       ["default", [], `${name} server-only reset`],
+      ["delete", [], `${name} server-only delete`],
     ] as const) {
       const id = code.match(
         new RegExp(`createServerReference\\("([^"]*${name}/actions\\.js#${exportName})"`)
       )?.[1];
       // The id the server registers the function under.
       const registered = (await server.environments.server.transformRequest(
-        `/node_modules/${name}/actions.js`
+        join(install, `node_modules/${name}/actions.js`)
       ))!.code;
       expect(registered).toContain(`"${id!.split("#")[0]}", "${exportName}"`);
       const response = await fetch(`${origin}/`, {
@@ -183,7 +192,7 @@ describe.each([
 
   it.each(packages)("references %s's component that reads import.meta.env", async (name) => {
     const code = (await server.environments.server.transformRequest(
-      `/node_modules/${name}/Counter.js`
+      join(install, `node_modules/${name}/Counter.js`)
     ))!.code;
     expect(code).toContain("registerClientReference");
     expect(code).not.toContain("useState");

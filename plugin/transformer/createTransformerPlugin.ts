@@ -28,6 +28,7 @@ import { parse as rslParse } from "react-server-loader";
 import { isViteInjectedCode } from "../loader/isViteInjectedCode.js";
 import { isVendorModule } from "./isVendorModule.js";
 import { carriesDirective } from "./carriesDirective.js";
+import { dependencyHasDirective } from "./dependencyHasDirective.js";
 import {
   serverReferenceProxyModule,
   serverReferenceSsrStubModule,
@@ -304,7 +305,7 @@ export const createTransformerPlugin = (
           if (
             (isVendorModule(nodeModulesPattern, id, viteRoot) &&
               !isWhitelistedClientPackage &&
-              !(await carriesDirective(code, { unparseable: false }))) ||
+              !dependencyHasDirective(code, id)) ||
             !modulePattern.test(id) ||
             (!noDist(id) && !isWhitelistedClientPackage)
           ) {

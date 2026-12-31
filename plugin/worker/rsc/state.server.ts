@@ -4,8 +4,8 @@ import { pathToFileURL } from "node:url";
 import { createCssProps } from "../../helpers/createCssProps.js";
 import type { CssContent, ResolvedUserOptions, HmrState } from "../../types.js";
 import type { PassThrough } from "node:stream";
-import { relative, join } from "node:path";
-import { isPathWithin } from "../../helpers/isPathWithin.js";
+import { relative } from "node:path";
+import { resolveDevActionPath } from "../../helpers/resolveDevActionPath.js";
 import { createReferenceGate } from "react-server-loader/references";
 import { registerServerReference } from "react-server-dom-esm/server";
 import { createLazyTemporaryReferenceSet } from "../../react-static/temporaryReferences.server.js";
@@ -90,12 +90,11 @@ export const referenceGate = createReferenceGate({
       moduleBasePath && key.startsWith(moduleBasePath)
         ? key.slice(moduleBasePath.length)
         : key;
-    const fullPath = join(projectRoot, actionPath);
+    const fullPath = resolveDevActionPath(projectRoot, actionPath);
     // Containment guard (defense in depth). Open mode is dev-only and not a trust
-    // boundary, but `join` collapses `../`, so without this a crafted id could
-    // resolve and import a module outside the project root. Mirrors the
+    // boundary, but without this a crafted id could import any module. Mirrors the
     // main-thread resolveServerAction guard.
-    if (!isPathWithin(projectRoot, fullPath)) {
+    if (!fullPath) {
       throw new Error(
         `Server action id resolves outside the project root: ${key}`
       );

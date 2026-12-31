@@ -30,6 +30,25 @@ describe("resolveServerAction containment", () => {
     );
   });
 
+  // A monorepo hoists dependencies to a node_modules above the project root.
+  it("resolves a module in the node_modules of a directory above the root", () => {
+    const id = "mono/node_modules/kit/actions.js#save";
+    const fullPath = "/mono/node_modules/kit/actions.js";
+    expect(resolveServerAction(id, "/mono/apps/web").fullPath).toBe(fullPath);
+    expect(resolveServerAction("/" + id, "/mono/apps/web").fullPath).toBe(fullPath);
+  });
+
+  it.each([
+    "mono/node_modules/../secret.js#x",
+    "mono/secret.js#x",
+    "mono/apps/other/node_modules/kit/actions.js#x",
+    "node_modules/kit/actions.js#x",
+  ])("keeps %s inside the root", (id) => {
+    expect(resolveServerAction(id, "/mono/apps/web").fullPath).toMatch(
+      /^\/mono\/apps\/web\//
+    );
+  });
+
   it("still requires the #export format", () => {
     expect(() => resolveServerAction("src/a.server.ts", ROOT)).toThrow(
       /Invalid server action ID format/

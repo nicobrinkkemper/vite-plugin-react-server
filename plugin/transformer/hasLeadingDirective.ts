@@ -2,8 +2,13 @@
  * Whether a module's prologue carries a file-level `"use client"` or
  * `"use server"` directive.
  *
- * The cheap first answer for a dependency's module; `carriesDirective` also
- * finds a directive that code was prepended to.
+ * The vendor early return in the transform plugin skips a dependency's module
+ * only when this is false, of the file on disk too (`dependencyHasDirective`):
+ * a dependency module without a directive is one the
+ * transform never changed, while a module with one must still be transformed
+ * (a client reference in the server environment, a stripped directive or a
+ * server-reference proxy in the browser graph), whether or not its package is
+ * in `clientPackages`.
  *
  * Same structural contract as rsl's `sourceHasTopLevelClientDirective`, for
  * both directives: whitespace (a BOM included), line and block comments and
