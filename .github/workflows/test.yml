@@ -367,7 +367,7 @@ jobs:
       - name: Stream and dependency regressions (fail-closed by exact path)
         env:
           VPRS_REQUIRE_BROWSER: "1"
-        run: ./scripts/test-both.sh test/examples/transport-webpack-stream-static.test.ts test/examples/edge-stream-split-views.test.ts test/examples/static-dependency-client-hydration.test.ts
+        run: ./scripts/test-both.sh test/examples/transport-webpack-stream-static.test.ts test/examples/edge-stream-split-views.test.ts test/examples/static-dependency-client-hydration.test.ts test/examples/use-id-hydration.test.ts
 
   # macOS is where contributors run this suite by hand, and it is where the
   # platform quietly diverges from every Linux lane above: stock /bin/bash is

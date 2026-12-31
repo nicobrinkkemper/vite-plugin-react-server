@@ -263,6 +263,30 @@ options matter for deploys:
   `publicOrigin` plugin option, and that defaults to `""`: the page's own
   origin.
 
+`wrap` puts client-side providers around the page. The server never renders
+them, so over a prerendered page a wrapper must add no markup, no sibling of
+the page, and no `useId` of its own.
+
+`startClient` expects your `Html` to have this shape: `<html>` with exactly two
+children, `<head>` first and `<body>` second, and the `#root` element as the
+only child of `<body>`. The built-in `Html` has it.
+
+```tsx
+<html>
+  <head>{/* anything */}</head>
+  <body>
+    <Root as="div" id="root" cssFiles={cssFiles} Page={Page} pageProps={pageProps} />
+  </body>
+</html>
+```
+
+React numbers `useId` by a component's position among siblings, counted from
+the top of the document, and `startClient` hydrates only `#root`. With another
+shape (a second element in `<body>`, no `<head>`) the page still hydrates, but
+its ids differ from the ones in the server's HTML, and a component that finds
+its element by id, such as a menu or a tooltip, finds nothing. A script or
+link can go in `<head>`.
+
 Then navigate with `Link`, which intercepts internal clicks and fetches the next
 route's flight instead of reloading the page:
 
