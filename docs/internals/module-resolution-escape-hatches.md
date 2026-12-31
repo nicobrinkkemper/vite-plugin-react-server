@@ -50,12 +50,11 @@ statement alone in the output". A Rollup option that Vite forwards in
 
 vprs reaches for it on exactly those cases — the Node-only SSR/server bundle
 externalizes `react`, `react-dom`, `react-server-dom-esm/server`
-([`plugin/config/resolveUserConfig.ts:853-860`](../../plugin/config/resolveUserConfig.ts#L853));
-`fsevents` is excluded at
-[`:730`](../../plugin/config/resolveUserConfig.ts#L730) and
-[`:742`](../../plugin/config/resolveUserConfig.ts#L742); the SSR client
-bundle ships React from a runtime at
-[`:657-662`](../../plugin/config/resolveUserConfig.ts#L657).
+(`build.rollupOptions.external` in
+[`resolveUserConfig`](../../plugin/config/resolveUserConfig.ts));
+`fsevents` is excluded in the client and static builds' `external` functions
+there; the SSR client bundle ships React from a runtime through the same file's
+`resolve.external`.
 
 The trap is reaching for it when the specifier doesn't actually exist at
 runtime. A `virtual:*` URL has no provider on the consumer; externalizing
@@ -89,10 +88,9 @@ environment layer:
 > // In Environment API, externals go in resolve.external, not
 > // build.rollupOptions.external
 >
-> — [`plugin/environments/createEnvironmentPlugin.ts:425`](../../plugin/environments/createEnvironmentPlugin.ts#L425)
+> — `resolve.external` in [`createEnvironmentPlugin`](../../plugin/environments/createEnvironmentPlugin.ts)
 
-The actual hoist happens at
-[`:429-455`](../../plugin/environments/createEnvironmentPlugin.ts#L429):
+The actual hoist happens right below that comment:
 the resolved user config's `rollupOptions.external` is moved to
 `environment.resolve.external`, then the original is cleared so the
 externalization doesn't apply twice.
@@ -123,10 +121,10 @@ vprs uses it for `clientPackages` (Chakra, MUI, Mantine, react-aria, …):
 > the server bundle, where our transform converts each `"use client"`
 > module to a `registerClientReference` stub. …
 >
-> — [`plugin/config/resolveUserConfig.ts:510-525`](../../plugin/config/resolveUserConfig.ts#L510)
+> — above `mergedNoExternal` in [`resolveUserConfig`](../../plugin/config/resolveUserConfig.ts)
 
 Implementation at
-[`plugin/clientPackages/applyConfig.ts:34-39`](../../plugin/clientPackages/applyConfig.ts#L34).
+[`mergeClientPackagesOptimizeDepsExclude`](../../plugin/clientPackages/applyConfig.ts).
 
 The cost: excluding adds dev cold-start time (every import resolves through
 Vite rather than the pre-bundled blob) and risks late-discovery full reloads
@@ -159,7 +157,7 @@ include: config.ssr?.optimizeDeps?.include ?? [
 ],
 ```
 
-— [`plugin/config/resolveUserConfig.ts:539-543`](../../plugin/config/resolveUserConfig.ts#L539)
+— `ssr.optimizeDeps` in [`resolveUserConfig`](../../plugin/config/resolveUserConfig.ts)
 
 The Storybook preset filters out the vendored entries because under
 Storybook the vendor-alias isn't installed, so a bare
@@ -171,7 +169,7 @@ const include = (config.optimizeDeps?.include ?? []).filter(
 );
 ```
 
-— [`plugin/storybook/preset.ts:178-180`](../../plugin/storybook/preset.ts#L178)
+— [`viteFinal`](../../plugin/storybook/preset.ts) in the Storybook preset
 
 **Failure mode.** Including a vendor-aliased specifier breaks dev startup
 with `Failed to resolve entry for package "react-server-dom-esm"`. The alias
@@ -201,17 +199,14 @@ environment API:
 > SSR env (outputs dist/client/) bundles them in alongside user-authored
 > .client.tsx files.
 >
-> — [`plugin/config/resolveUserConfig.ts:664-668`](../../plugin/config/resolveUserConfig.ts#L664)
+> — `resolve.noExternal` in [`resolveUserConfig`](../../plugin/config/resolveUserConfig.ts)
 
-Mirror sites at
-[`:803`](../../plugin/config/resolveUserConfig.ts#L803) (server config),
-[`:536`](../../plugin/config/resolveUserConfig.ts#L536) (SSR-side config
-object), and
-[`:668`](../../plugin/config/resolveUserConfig.ts#L668) (the Vite 6 form).
+The same `mergedNoExternal` goes into the server config, the SSR-side config
+object, and that Vite 6 form.
 Merge logic at
-[`plugin/clientPackages/applyConfig.ts:9-27`](../../plugin/clientPackages/applyConfig.ts#L9);
+[`mergeClientPackagesNoExternal`](../../plugin/clientPackages/applyConfig.ts);
 auto-discovery (packages with `react` in `peerDependencies`) at
-[`plugin/clientPackages/discover.ts:41-73`](../../plugin/clientPackages/discover.ts#L41).
+[`discoverClientPackages`](../../plugin/clientPackages/discover.ts).
 
 **Failure mode.** If you forget `noExternal` on a clientPackage, Node's
 loader pulls the package from `node_modules` at SSG-render time, bypassing
@@ -234,13 +229,13 @@ Three legitimate shapes:
 
 - Providing the *real* implementation of a `virtual:*` URL. The dev-server
   side of vprs's HMR is exactly this, at
-  [`plugin/dev-server/virtualRscHmrPlugin.ts:122-136`](../../plugin/dev-server/virtualRscHmrPlugin.ts#L122).
+  [`virtualRscHmrPlugin`](../../plugin/dev-server/virtualRscHmrPlugin.ts).
 - Substituting a no-op for a `virtual:*` URL when the real provider isn't
   in scope. The Storybook-build case is the worked example below.
 - Rewriting one bare specifier to another, like remapping
   `react-server-dom-esm/client.browser` to the vendored ESM file in the
   Storybook preset at
-  [`plugin/storybook/preset.ts:28-41`](../../plugin/storybook/preset.ts#L28).
+  [`resolveReactServerDomEsm`](../../plugin/storybook/preset.ts).
 
 The wrong instinct is reaching for a virtual stub when an alias suffices —
 that makes the resolution path opaque to other plugins.
@@ -338,21 +333,19 @@ eliminating the need for consumers to install or patch it:
 > import() (not eval'd as ESM by Vite's module runner, which lacks
 > require()).
 >
-> — [`plugin/vendor/vendor-alias.ts:8-19`](../../plugin/vendor/vendor-alias.ts#L8)
+> — [`vitePluginVendorAlias`](../../plugin/vendor/vendor-alias.ts)
 
-Concrete sites: the alias install at
-[`:52-64`](../../plugin/vendor/vendor-alias.ts#L52); the `resolveId` with
-`external: true` for server entries at
-[`:93-113`](../../plugin/vendor/vendor-alias.ts#L93); the symlink fallback
-at [`:125-149`](../../plugin/vendor/vendor-alias.ts#L125). Registered once,
+Concrete sites in that file: the alias install in the plugin's `config` hook;
+its `resolveId` with `external: true` for server entries; the symlink fallback
+in `ensureVendoredPackageLinked`. Registered once,
 from the shared orchestrator body —
-[`plugin/orchestrator/createPluginOrchestrator.impl.ts:49`](../../plugin/orchestrator/createPluginOrchestrator.impl.ts#L49).
+[`createPluginOrchestratorImpl`](../../plugin/orchestrator/createPluginOrchestrator.impl.ts).
 
 The Storybook preset's `resolveReactServerDomEsm()` is a reduced version of
 the same pattern: it re-targets `react-server-dom-esm/client.browser` at
 the vendored ESM file because the full vendor-alias plugin gets stripped
 along with the rest of the vprs plugin under Storybook
-([`plugin/storybook/preset.ts:28-41`](../../plugin/storybook/preset.ts#L28)).
+([`resolveReactServerDomEsm`](../../plugin/storybook/preset.ts)).
 
 **Failure mode.** Skip the symlink and the alias works under `vite dev`
 and `vite build` but breaks under the module runner — the runner uses
@@ -407,7 +400,7 @@ include resolution outside Vite's plugin pipeline, so the alias doesn't
 apply. Dev startup errors with `Failed to resolve entry for package
 "react-server-dom-esm"`. The Storybook preset filters those entries back
 out at
-[`plugin/storybook/preset.ts:178-180`](../../plugin/storybook/preset.ts#L178).
+[`viteFinal`](../../plugin/storybook/preset.ts).
 
 **Forgetting `optimizeDeps.exclude` for a `clientPackages` entry.**
 Pre-bundle concatenates the package and the `"use client"` directives are
@@ -415,11 +408,11 @@ lost. The transformer treats the package as ordinary library code and never
 emits client references — the components render nothing.
 `optimizeDeps.exclude` and `ssr.noExternal` are always paired for a
 clientPackage; one without the other is broken (see comment block at
-[`plugin/config/resolveUserConfig.ts:510-525`](../../plugin/config/resolveUserConfig.ts#L510)).
+`mergedNoExternal` in [`resolveUserConfig`](../../plugin/config/resolveUserConfig.ts)).
 
 **Setting `build.rollupOptions.external` *and* `resolve.external` in env
 code.** The environment plugin at
-[`plugin/environments/createEnvironmentPlugin.ts:425-455`](../../plugin/environments/createEnvironmentPlugin.ts#L425)
+[`createEnvironmentPlugin`](../../plugin/environments/createEnvironmentPlugin.ts)
 clears `rollupOptions.external` after lifting it. A new env-config site
 that sets both will double-apply the externalization — function-form
 externals get called twice; array-form externals merge unpredictably.
@@ -428,7 +421,7 @@ Lift, never duplicate.
 **Vendor-aliasing without ensuring `node_modules` reachability.** Vite's
 module runner resolves bare imports through Node's resolution, not through
 plugin hooks. Aliasing without the symlink step (see
-[`plugin/vendor/vendor-alias.ts:125-149`](../../plugin/vendor/vendor-alias.ts#L125))
+[`ensureVendoredPackageLinked`](../../plugin/vendor/vendor-alias.ts))
 works under `vite dev` and `vite build` but breaks under the runner. CJS
 server entries additionally need `external: true` so the runner uses
 native Node `import()` instead of trying to eval CJS as ESM.

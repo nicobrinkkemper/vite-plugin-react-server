@@ -56,6 +56,10 @@ jobs:
       - run: npm run build:docs-site
         env:
           BASE_URL: /${{ github.event.repository.name }}/
+      - name: No dead internal link or anchor
+        run: npm run check:docs-links
+        env:
+          BASE_URL: /${{ github.event.repository.name }}/
       - uses: actions/upload-pages-artifact@v5
         if: github.event_name != 'pull_request'
         with:
