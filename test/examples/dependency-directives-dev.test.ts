@@ -2,7 +2,8 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { createServer, type ViteDevServer } from "vite";
 import { vitePluginReactServer } from "vite-plugin-react-server";
 import { resolve, join } from "node:path";
-import { mkdir, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { setupIndexHTML } from "../setup.js";
 import { testUserOptions } from "../test-config.js";
 
@@ -71,13 +72,19 @@ describe.each([
   { how: "served as their own files, hoisted", exclude: packages, port: 3194, hoisted: true },
 ])("directives of dependencies in dev, $how", ({ exclude, port, hoisted }) => {
   // Where node_modules is: the project itself, or the monorepo above it.
-  const install = resolve(__dirname, `../fixtures/dependency-directives-${port}.test`);
-  const root = hoisted ? join(install, "apps/web") : install;
+  let install: string;
+  let root: string;
   const origin = `http://localhost:${port}`;
   let server: ViteDevServer;
 
   beforeAll(async () => {
-    await rm(install, { recursive: true, force: true });
+    // The monorepo is outside this repository: below it, Node would find what
+    // the repository's own node_modules has and a real monorepo lacks.
+    install = hoisted
+      ? await realpath(await mkdtemp(join(tmpdir(), "dependency-directives-")))
+      : resolve(__dirname, `../fixtures/dependency-directives-${port}.test`);
+    root = hoisted ? join(install, "apps/web") : install;
+    if (!hoisted) await rm(install, { recursive: true, force: true });
     await mkdir(root, { recursive: true });
     await setupIndexHTML(root);
     for (const [file, code] of Object.entries(files)) {
@@ -90,6 +97,15 @@ describe.each([
       resolve(install, "node_modules/vite-plugin-react-server"),
       "dir"
     ).catch(() => {});
+    if (hoisted) {
+      for (const name of ["react", "react-dom"]) {
+        await symlink(
+          resolve(__dirname, "../../node_modules", name),
+          join(install, "node_modules", name),
+          "dir"
+        );
+      }
+    }
     server = await createServer({
       mode: "test",
       root,
@@ -111,7 +127,7 @@ describe.each([
           props: () => `src/page/props.ts`,
         }),
       ],
-      server: { port, fs: { allow: [resolve(__dirname, "../..")] } },
+      server: { port, fs: { allow: [resolve(__dirname, "../.."), install] } },
     });
     await server.listen();
   }, 60_000);
@@ -125,7 +141,7 @@ describe.each([
       }),
     ]);
     clearTimeout(timer);
-    await rm(install, { recursive: true, force: true });
+    if (install) await rm(install, { recursive: true, force: true });
   }, 30_000);
 
   // Every module the browser loads for the Toolbar's imports of the packages,

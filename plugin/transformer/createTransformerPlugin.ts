@@ -302,12 +302,15 @@ export const createTransformerPlugin = (
           // transform never changed such a module. One with a directive is
           // transformed like any other module, whether or not its package is
           // a client package (a dependency the app inlines with `noExternal`).
+          const isVendor = isVendorModule(nodeModulesPattern, id, viteRoot);
           if (
-            (isVendorModule(nodeModulesPattern, id, viteRoot) &&
+            (isVendor &&
               !isWhitelistedClientPackage &&
               !dependencyHasDirective(code, id)) ||
             !modulePattern.test(id) ||
-            (!noDist(id) && !isWhitelistedClientPackage)
+            // A monorepo hoists dependencies above the project root; in dev
+            // the directives of those hold too.
+            (!noDist(id) && !isWhitelistedClientPackage && !(isVendor && !isBuild))
           ) {
             return null;
           }

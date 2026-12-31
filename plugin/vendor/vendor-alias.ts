@@ -51,6 +51,11 @@ export function vitePluginVendorAlias(): Plugin {
 
       return {
         resolve: {
+          // The dev module runner resolves the external server entries from the
+          // importing file. One above the root (a dependency hoisted in a
+          // monorepo) does not see the link in the root's node_modules, so
+          // resolve them from the root, whoever imports them.
+          dedupe: ["react-server-dom-esm"],
           alias: [
             // Browser client → ESM for Rollup tree-shaking
             {
