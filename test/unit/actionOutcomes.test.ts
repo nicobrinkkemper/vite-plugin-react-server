@@ -23,6 +23,7 @@ import {
   handleServerAction,
   handleServerActionRequest,
 } from "../../dist/plugin/helpers/handleServerAction.server.js";
+import { writeServerActionOutcome } from "../../dist/plugin/helpers/handleServerAction.client.js";
 import {
   redirect,
   notFound,
@@ -31,6 +32,7 @@ import {
   OUTCOME,
   OUTCOME_HEADER,
 } from "../../dist/plugin/utils/outcomeHeader.js";
+import { serializeError } from "../../dist/plugin/error/serializeError.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 type ActionModule = Record<string, (...args: never[]) => unknown>;
@@ -65,6 +67,9 @@ function nodeResponse() {
     headersSent: false,
     setHeader: (key: string, value: string) => {
       headers[key.toLowerCase()] = value;
+    },
+    removeHeader: (key: string) => {
+      delete headers[key.toLowerCase()];
     },
   });
   const finished = new Promise<void>((resolve) => stream.on("finish", () => resolve()));
@@ -129,6 +134,23 @@ describe("server-action terminal outcomes (Web handler)", () => {
       options({ run: () => redirect("/search?q=hello") })
     );
     expect(res.headers.get("location")).toBe("/search/index.rsc?q=hello");
+  });
+
+  it.each([
+    [{ base: "/app/" }, "/app/app/x/index.rsc"],
+    [{ base: "/app/", rscOutputPath: "payload.rsc" }, "/app/app/x/payload.rsc"],
+    // Modules on a CDN: the routes' own base wins over the modules'.
+    [
+      { base: "https://cdn.example/assets/", routeBase: "/app/" },
+      "/app/app/x/index.rsc",
+    ],
+    [{ base: "https://cdn.example/assets/", routeBase: "/" }, "/app/x/index.rsc"],
+  ])("redirect() with %j goes to %s", async (deploy, location) => {
+    const res = await handleServerActionRequest(await webRequestFor(), {
+      ...options({ run: () => redirect("/app/x") }),
+      ...deploy,
+    });
+    expect(res.headers.get("location")).toBe(location);
   });
 
   it("notFound() answers the bodyless 404 marker", async () => {
@@ -235,6 +257,35 @@ describe("server-action terminal outcomes (Node handler)", () => {
     expect(status()).toBe(303);
     expect(headers["location"]).toBe("/next/index.rsc");
     expect(headers[OUTCOME_HEADER]).toBe(OUTCOME.redirect);
+  });
+
+  it("redirect() goes under the base, to the configured flight file", async () => {
+    const { res, headers } = nodeResponse();
+    await handleServerAction(await nodeRequestFor(), res, {
+      ...options({ run: () => redirect("/app/x") }),
+      base: "/app/",
+      rscOutputPath: "payload.rsc",
+    });
+    expect(headers["location"]).toBe("/app/app/x/payload.rsc");
+  });
+
+  it("the worker delegate writes the same redirect", () => {
+    const { res, headers, status } = nodeResponse();
+    let thrown: unknown;
+    try {
+      redirect("/app/x");
+    } catch (error) {
+      thrown = error;
+    }
+    writeServerActionOutcome(
+      { error: serializeError(thrown) },
+      new PassThrough(),
+      res,
+      undefined,
+      { routeBase: "/app/", rscOutputPath: "payload.rsc" }
+    );
+    expect(status()).toBe(303);
+    expect(headers["location"]).toBe("/app/app/x/payload.rsc");
   });
 
   it("notFound() answers the bodyless 404 marker", async () => {

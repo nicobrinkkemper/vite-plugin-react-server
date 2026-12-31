@@ -75,11 +75,14 @@ export function writeServerActionOutcome(
     if (isRedirect(err)) {
       res.statusCode = 303;
       res.removeHeader("Content-Type");
-      res.setHeader("location", flightRedirectLocation(
+      res.setHeader(
+        "location",
+        flightRedirectLocation(
           err.to ?? "/",
           redirect.rscOutputPath,
           redirect.routeBase
-        ));
+        )
+      );
       res.setHeader(OUTCOME_HEADER, OUTCOME.redirect);
       return;
     }

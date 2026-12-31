@@ -1,14 +1,11 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { mkdir, rm, writeFile, symlink, readFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
-import { spawnSync } from "node:child_process";
+import { spawnSync, type ChildProcess } from "node:child_process";
 import { createServer as createHttpServer, type Server } from "node:http";
 import { extname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { chromium, type Browser, type Page } from "playwright";
-import { createServer, type ViteDevServer } from "vite";
-import { vitePluginReactServer } from "vite-plugin-react-server";
-import { fileRouter } from "vite-plugin-react-server/router";
 import {
   createRequestHandler,
   toNodeListener,
@@ -17,6 +14,7 @@ import {
   getCondition,
   REACT_CONDITION,
 } from "../../plugin/config/getCondition.js";
+import { spawnViteDev, stopViteDev, waitForServer } from "../e2e/devServer.js";
 
 // Every way the browser leaves for another route on its own, under a base:
 // an action redirect() with and without the router, a loader redirect(), and
@@ -40,10 +38,17 @@ if (!browserAvailable && process.env["VPRS_REQUIRE_BROWSER"]) {
 const mainLeg = getCondition() === REACT_CONDITION.server;
 const BASE = "/app/";
 const FLIGHT = "payload.rsc";
-const DEV_PORT = 4231;
-const HOST_PORT = 4233;
-const devDir = resolve(__dirname, "../fixtures/redirects-under-base-dev.test");
-const buildDir = resolve(__dirname, "../fixtures/redirects-under-base.test");
+const leg = mainLeg ? "server" : "client";
+const DEV_PORT = mainLeg ? 4231 : 4232;
+const HOST_PORT = mainLeg ? 4233 : 4234;
+const devDir = resolve(
+  __dirname,
+  `../fixtures/redirects-under-base-dev-${leg}.test`
+);
+const buildDir = resolve(
+  __dirname,
+  `../fixtures/redirects-under-base-${leg}.test`
+);
 
 async function setupFixture(dir: string) {
   await rm(dir, { recursive: true, force: true });
@@ -52,7 +57,7 @@ async function setupFixture(dir: string) {
     await writeFile(join(dir, file), source);
   };
   await write(
-    "src/actions.ts",
+    "src/actions.server.ts",
     `"use server";\n` +
       `import { redirect } from "vite-plugin-react-server/router";\n` +
       `export async function go(to: string) {\n` +
@@ -66,7 +71,7 @@ async function setupFixture(dir: string) {
     `"use client";\n` +
       `import * as React from "react";\n` +
       `import { Link } from "vite-plugin-react-server/router/client";\n` +
-      `import { go as direct } from "./actions.js";\n` +
+      `import { go as direct } from "./actions.server.js";\n` +
       `export function Controls({ routed }: { routed: (to: string) => Promise<void> }) {\n` +
       `  const [ready, setReady] = React.useState(false);\n` +
       `  React.useEffect(() => {\n` +
@@ -94,15 +99,15 @@ async function setupFixture(dir: string) {
     `);\n`;
   await write(
     "src/routes/page.tsx",
-    page("home", "../Controls.client.js", "../actions.js")
+    page("home", "../Controls.client.js", "../actions.server.js")
   );
   await write(
     "src/routes/target/page.tsx",
-    page("target", "../../Controls.client.js", "../../actions.js")
+    page("target", "../../Controls.client.js", "../../actions.server.js")
   );
   await write(
     "src/routes/app/x/page.tsx",
-    page("app-x", "../../../Controls.client.js", "../../../actions.js")
+    page("app-x", "../../../Controls.client.js", "../../../actions.server.js")
   );
   await write(
     "src/routes/old/$to/page.tsx",
@@ -234,39 +239,51 @@ function describeRedirects(origin: string, browser: () => Browser) {
 }
 
 describe.skipIf(!browserAvailable)("redirects under a base: dev server", () => {
-  let server: ViteDevServer;
+  let server: ChildProcess | undefined;
   let browser: Browser;
 
   beforeAll(async () => {
     await setupFixture(devDir);
-    const fr = fileRouter("src/routes", {
-      root: devDir,
-      rscOutputPath: FLIGHT,
+    await writeFile(
+      join(devDir, "vite.config.ts"),
+      `import { defineConfig } from "vite";\n` +
+        `import { vitePluginReactServer } from "vite-plugin-react-server";\n` +
+        `import { fileRouter } from "vite-plugin-react-server/router";\n` +
+        `const fr = fileRouter("src/routes", {\n` +
+        `  root: process.cwd(),\n` +
+        `  rscOutputPath: ${JSON.stringify(FLIGHT)},\n` +
+        `});\n` +
+        `export default defineConfig({\n` +
+        `  base: ${JSON.stringify(BASE)},\n` +
+        `  cacheDir: ".vite",\n` +
+        `  esbuild: { jsx: "automatic" },\n` +
+        `  plugins: vitePluginReactServer({\n` +
+        `    runner: ${JSON.stringify(mainLeg ? "main" : "isolated")},\n` +
+        `    moduleBase: "src",\n` +
+        `    Page: fr.Page,\n` +
+        `    props: fr.props,\n` +
+        `    routePatterns: fr.routePatterns,\n` +
+        `    build: {\n` +
+        `      pages: fr.build.pages,\n` +
+        `      rscOutputPath: ${JSON.stringify(FLIGHT)},\n` +
+        `    },\n` +
+        `    moduleBasePath: "",\n` +
+        `    moduleBaseURL: ${JSON.stringify(BASE)},\n` +
+        `    projectRoot: process.cwd(),\n` +
+        `  }),\n` +
+        `});\n`
+    );
+    server = spawnViteDev({
+      dir: devDir,
+      port: DEV_PORT,
+      env: {
+        NODE_ENV: "development",
+        NODE_OPTIONS: mainLeg ? "--conditions react-server" : "",
+      },
     });
-    server = await createServer({
-      configFile: false,
-      mode: "test",
-      root: devDir,
-      base: BASE,
-      esbuild: { jsx: "automatic" },
-      cacheDir: ".vite-redirects-under-base-test",
-      optimizeDeps: { force: true },
-      plugins: [
-        vitePluginReactServer({
-          runner: mainLeg ? "main" : "isolated",
-          moduleBase: "src",
-          Page: fr.Page,
-          props: fr.props,
-          routePatterns: fr.routePatterns,
-          build: { pages: fr.build.pages, rscOutputPath: FLIGHT },
-          moduleBasePath: "",
-          moduleBaseURL: BASE,
-          projectRoot: devDir,
-        }),
-      ],
-      server: { port: DEV_PORT, strictPort: true },
-    });
-    await server.listen();
+    server.stdout?.resume();
+    server.stderr?.resume();
+    await waitForServer(`http://localhost:${DEV_PORT}${BASE}`);
     browser = await chromium.launch();
     // The first load may reload once while Vite optimizes dependencies.
     const warmup = await browser.newPage();
@@ -280,7 +297,7 @@ describe.skipIf(!browserAvailable)("redirects under a base: dev server", () => {
 
   afterAll(async () => {
     await browser?.close();
-    await server?.close();
+    await stopViteDev(server);
     if (!process.env["KEEP_FIXTURE"])
       await rm(devDir, { recursive: true, force: true });
   });

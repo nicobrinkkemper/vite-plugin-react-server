@@ -223,6 +223,12 @@ navigation follows the redirect transparently and the router fixes the address
 bar. The static prerender can't answer a redirect, so it **skips the page with
 a warning** — don't enumerate redirecting routes in `staticPaths`.
 
+The target is a route, like a `Link`'s `to`: write it without the deploy base.
+The server adds Vite's `base` to every target that starts with a slash, so under
+`base: "/app/"` `redirect("/new-home")` goes to `/app/new-home`, and
+`redirect("/app/new-home")` to the route `/app/new-home`, at
+`/app/app/new-home`. An absolute url (`https://…`) is sent as it is.
+
 ## Static, dynamic, or both
 
 A route with a `$` param can't be enumerated, so say which instances to
