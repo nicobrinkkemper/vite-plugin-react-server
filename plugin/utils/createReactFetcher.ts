@@ -127,7 +127,7 @@ export function createReactFetcher({
   moduleBaseURL = env.BASE_URL,
   publicOrigin = env.PUBLIC_ORIGIN,
   url = window.location.pathname,
-  indexRSC = "index.rsc",
+  indexRSC = env.RSC_OUTPUT_PATH,
   headers = {
     Accept: "text/x-component",
   },

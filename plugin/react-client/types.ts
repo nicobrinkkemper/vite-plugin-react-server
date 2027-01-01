@@ -23,7 +23,9 @@ export type HandleWorkerServerActionFn = (
   req: IncomingMessage,
   res: ServerResponse,
   worker: Worker,
-  logger: ViteDevServer["config"]["logger"]
+  logger: ViteDevServer["config"]["logger"],
+  /** What an action `redirect()` Location is composed from. */
+  redirect?: { routeBase?: string; rscOutputPath?: string }
 ) => Promise<void>;
 
 export type CreateWorkerStreamFn = (props: {

@@ -4,6 +4,7 @@ import type { EdgeBundleExports } from "../../plugin/edge/createEdgeRequestHandl
 import { redirect } from "../../plugin/router/loaderSignals.js";
 import {
   flightRedirectLocation,
+  redirectLocation,
   routeFromFlightUrl,
 } from "../../plugin/utils/outcomeHeader.js";
 
@@ -47,7 +48,61 @@ describe("flightRedirectLocation", () => {
   });
 });
 
+describe("redirect locations under a base", () => {
+  it.each([
+    ["/", "/app/", "/app/payload.rsc"],
+    ["/next/", "/app/", "/app/next/payload.rsc"],
+    ["/?q=hello", "/app/", "/app/payload.rsc?q=hello"],
+    // A route named like the base is a route, not an already based path.
+    ["/app/x", "/app/", "/app/app/x/payload.rsc"],
+    ["/next", "/app", "/app/next/payload.rsc"],
+    // Only the path of an absolute base serves routes.
+    ["/next", "https://cdn.example/app/", "/app/next/payload.rsc"],
+    ["/next", "/", "/next/payload.rsc"],
+    ["https://other.example/next?q=1", "/app/", "https://other.example/next/payload.rsc?q=1"],
+  ])("the flight of %s under %s is %s", (to, base, location) => {
+    expect(flightRedirectLocation(to, "payload.rsc", base)).toBe(location);
+  });
+
+  it.each([
+    ["/next?q=1", "/app/", "/app/next?q=1"],
+    ["/app/x", "/app/", "/app/app/x"],
+    ["/next", "/", "/next"],
+    ["/next", undefined, "/next"],
+    ["https://other.example/next", "/app/", "https://other.example/next"],
+    ["//other.example/next", "/app/", "//other.example/next"],
+  ])("the document of %s under %s is %s", (to, base, location) => {
+    expect(redirectLocation(to, base)).toBe(location);
+  });
+});
+
 describe("a loader redirect on the edge flight path", () => {
+  const redirecting = (baked: Partial<EdgeBundleExports>) =>
+    createEdgeRenderHook({
+      renderRouteToDocument: async () => redirect("/app/x"),
+      ...baked,
+    } as unknown as EdgeBundleExports);
+
+  it("goes under the base and to the flight file the bundle was built with", async () => {
+    const render = redirecting({
+      routeBase: "/app/",
+      rscOutputPath: "payload.rsc",
+    });
+    const response = await render(
+      "/old/payload.rsc",
+      new Request("http://localhost/old/payload.rsc")
+    );
+    expect(response?.headers.get("location")).toBe("/app/app/x/payload.rsc");
+  });
+
+  it("stays app-relative for a bundle that names no base", async () => {
+    const response = await redirecting({})(
+      "/old/index.rsc",
+      new Request("http://localhost/old/index.rsc")
+    );
+    expect(response?.headers.get("location")).toBe("/app/x/index.rsc");
+  });
+
   it("keeps the query string behind the flight file", async () => {
     const bundle = {
       renderRouteToDocument: async () => redirect("/search?q=hello"),
@@ -75,6 +130,12 @@ describe("routeFromFlightUrl", () => {
     expect(routeFromFlightUrl("http://localhost/next/index.rsc")).toBe("/next");
   });
 
+  it("takes off the configured flight file, and only that", () => {
+    const url = "http://localhost/next/payload.rsc?q=1";
+    expect(routeFromFlightUrl(url, undefined, "payload.rsc")).toBe("/next?q=1");
+    expect(routeFromFlightUrl(url)).toBe("/next/payload.rsc?q=1");
+  });
+
   it("maps the document pathname before reading the route", () => {
     const stripBase = (pathname: string) => pathname.slice("/app".length);
     expect(
@@ -84,6 +145,31 @@ describe("routeFromFlightUrl", () => {
 });
 
 describe("callServer following an action redirect", () => {
+  // No hooks: the browser loads the document at the address it was sent to.
+  it.each([
+    ["/", "/search/index.rsc?q=hello", "/search?q=hello"],
+    ["/app/", "/app/search/index.rsc?q=hello", "/app/search?q=hello"],
+    ["/app/", "/app/app/x/index.rsc", "/app/app/x"],
+    // "/app" alone is outside the base, so the root keeps its slash.
+    ["/app/", "/app/index.rsc?q=hello", "/app/?q=hello"],
+    ["/app/", "/app/index.rsc", "/app/"],
+  ])("without a router under %s, %s loads %s", async (base, url, address) => {
+    const response = new Response("flight", {
+      headers: { "content-type": "text/x-component" },
+    });
+    Object.defineProperties(response, {
+      redirected: { value: true },
+      url: { value: `http://localhost${url}` },
+    });
+    vi.stubGlobal("fetch", vi.fn(async () => response));
+    const assign = vi.fn();
+    vi.stubGlobal("window", { location: { assign } });
+
+    await createCallServer(base)("src/actions.ts#go", []);
+
+    expect(assign.mock.calls).toEqual([[address]]);
+  });
+
   it("hands the router the target route with its search string", async () => {
     const response = new Response("flight", {
       headers: { "content-type": "text/x-component" },

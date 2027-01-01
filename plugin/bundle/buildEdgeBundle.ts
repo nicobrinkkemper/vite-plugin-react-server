@@ -64,8 +64,10 @@ export async function buildEdgeBundle(opts: {
   userOptions: ResolvedUserOptions;
   projectRoot: string;
   logger: Logger;
+  /** Vite's declared base: the path the routes are served under. */
+  viteBase?: string;
 }): Promise<void> {
-  const { userOptions, projectRoot, logger } = opts;
+  const { userOptions, projectRoot, logger, viteBase } = opts;
   if (!userOptions.build.edge.enabled) return;
 
   const tag = "[build.edge]";
@@ -724,6 +726,13 @@ export const flightTransport = ${JSON.stringify(transport)};
  */
 export const inlineFlight = ${JSON.stringify(userOptions.build.inlineFlight)};
 
+/**
+ * Vite's \`base\` and the flight file name: what a redirect() Location is
+ * composed from.
+ */
+export const routeBase = ${JSON.stringify(viteBase || "/")};
+export const rscOutputPath = ${JSON.stringify(userOptions.build.rscOutputPath)};
+
 const routes = {
 ${routeLines.join("\n")}
 };
@@ -860,6 +869,8 @@ export async function ${actionExport}(request, opts = {}) {
     projectRoot: opts.projectRoot ?? "",
     platform: opts.platform,
     base: MODULE_BASE_URL,
+    routeBase,
+    rscOutputPath,
     resolveServerReference: (id) => actionGate.resolveServerReference(id),
     // The baked flight pair: arguments decode through THIS bundle's transport
     // (text or multipart FormData, File included) and the { returnValue }

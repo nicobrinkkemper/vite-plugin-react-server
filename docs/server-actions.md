@@ -279,7 +279,13 @@ export async function addTodo(text: string, ctx: ServerActionContext) {
 `redirect` and `notFound` are the same signals loaders throw
 (`vite-plugin-react-server/router`), and the mapping is identical in every
 execution topology: the react-server process, the rsc-worker delegate, and
-the baked edge gate.
+the baked edge gate. A redirect target is a route, without the deploy base (see
+[routing.md](./routing.md#redirect-and-notfound-from-a-loader)). The dev server
+and the edge bundle know the base and `build.rscOutputPath`. When you call
+`handleServerAction` or `handleServerActionRequest` yourself, the target goes
+under the path of `base`; pass `routeBase` when modules are served from
+elsewhere than the routes (a CDN), and `rscOutputPath` when the build sets
+another name.
 
 Outside the router (a bare `createReactFetcher` with no `callServerHooks`),
 the defaults still hold the contract: a redirect becomes a document

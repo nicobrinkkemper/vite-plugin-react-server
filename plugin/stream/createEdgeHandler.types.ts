@@ -62,6 +62,12 @@ export type CreateEdgeHandlerOptions = {
    * @default "/"
    */
   moduleBaseURL?: string;
+  /**
+   * The path the app is deployed under (Vite's `base`), which a loader
+   * `redirect()` target goes under. `createEdgeRequestHandler` takes it from
+   * the bundle. @default "/"
+   */
+  routeBase?: string;
   /** Client entry modules to bootstrap for hydration (react-dom bootstrapModules). */
   bootstrapModules?: string[];
   /** Inline bootstrap script content (react-dom bootstrapScriptContent). */

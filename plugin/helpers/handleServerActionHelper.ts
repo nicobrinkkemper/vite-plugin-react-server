@@ -33,6 +33,17 @@ export type ServerActionHandlerOptions = {
   /** URL base the client prefixes onto reference ids (default `/`). */
   base?: string;
   /**
+   * The path the app is deployed under (Vite's `base`), which a `redirect()`
+   * target goes under. Defaults to the path of `base`, then of
+   * `moduleBaseURL`; set it when modules live elsewhere than the routes.
+   */
+  routeBase?: string;
+  /**
+   * The build's `build.rscOutputPath`: the file an action `redirect()` points
+   * at. Default `index.rsc`.
+   */
+  rscOutputPath?: string;
+  /**
    * Force the open dev resolver and skip manifest auto-loading. Set internally by
    * the Vite dev wrapper (dev serves live source, so a built manifest would be
    * stale). Consumers should not set this in production.

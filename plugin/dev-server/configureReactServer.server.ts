@@ -463,7 +463,11 @@ export const configureReactServer: ConfigureReactServerFn =
               res.statusCode = propsResult.error.status;
               res.setHeader(
                 "location",
-                flightRedirectLocation(propsResult.error.to)
+                flightRedirectLocation(
+                  propsResult.error.to,
+                  userHandlerOptions.build?.rscOutputPath,
+                  server.config.base
+                )
               );
               res.end();
               return;

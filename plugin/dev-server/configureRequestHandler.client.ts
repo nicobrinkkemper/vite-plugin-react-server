@@ -47,6 +47,13 @@ export const configureRequestHandler: ConfigureWorkerRequestHandlerFn =
       logger: logger,
     });
 
+    const redirectTo = (to: string): string =>
+      flightRedirectLocation(
+        to,
+        handlerOptions.build.rscOutputPath,
+        handlerOptions.moduleBaseURL
+      );
+
     // Set up global error handler for all_errors panic threshold
     setupGlobalErrorHandler({
       panicThreshold: handlerOptions.panicThreshold,
@@ -147,7 +154,10 @@ export const configureRequestHandler: ConfigureWorkerRequestHandlerFn =
         if (!currentWorker) {
           throw new Error("Failed to start worker");
         }
-        return handleServerAction(req, res, currentWorker, logger);
+        return handleServerAction(req, res, currentWorker, logger, {
+          routeBase: handlerOptions.moduleBaseURL,
+          rscOutputPath: handlerOptions.build.rscOutputPath,
+        });
       }
 
       // Handle RSC requests
@@ -362,7 +372,7 @@ export const configureRequestHandler: ConfigureWorkerRequestHandlerFn =
               if (res.headersSent) return;
               if (isRedirect(error)) {
                 res.statusCode = error.status;
-                res.setHeader("location", flightRedirectLocation(error.to));
+                res.setHeader("location", redirectTo(error.to));
                 res.end();
               } else if (isNotFound(error)) {
                 res.statusCode = 404;
@@ -401,7 +411,7 @@ export const configureRequestHandler: ConfigureWorkerRequestHandlerFn =
         // and the client router fixes the address bar.
         if (!res.headersSent && isRedirect(error)) {
           res.statusCode = error.status;
-          res.setHeader("location", flightRedirectLocation(error.to));
+          res.setHeader("location", redirectTo(error.to));
           res.end();
           return;
         }

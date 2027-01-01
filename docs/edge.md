@@ -171,7 +171,8 @@ module graph.
 | `cssFiles`      | baked `globalCss` only | per-route stylesheets for the document render and the navigation flight: a `Map<string, CssContent>`, or a function of the route url returning one (what the host manifest's `cssByPattern` names for the matched route). The build's webpack freeze passes each route's own css here. |
 | `projectRoot`   | —                  | forwarded to the baked action gate |
 | `actionHeader`  | `"x-rsc-action"`   | header marking a POST as a server action |
-| `rscOutputPath` | `"index.rsc"`      | filename the client router fetches a flight from |
+| `rscOutputPath` | the bundle's `build.rscOutputPath` | filename the client router fetches a flight from |
+| `routeBase`     | the bundle's Vite `base` | the path the app is deployed under; a `redirect()` target goes under it |
 
 It also accepts `createEdgeHandler`'s options below (`headers`, `nonce`,
 `onError`, `onNotFound`, …). `moduleBaseURL` and `bootstrapModules` come from the

@@ -595,6 +595,9 @@ export const resolveUserConfig: ResolveUserConfigFn =
       // Custom env vars
       [`import.meta.env.BASE_URL`]: `"${base}"`,
       [`import.meta.env.PUBLIC_ORIGIN`]: `"${publicOrigin}"`,
+      [`import.meta.env.RSC_OUTPUT_PATH`]: JSON.stringify(
+        userOptions.build.rscOutputPath
+      ),
       ...ssrDefine,
     };
     // Set process.env values to ensure they're available in process.env for server-side code

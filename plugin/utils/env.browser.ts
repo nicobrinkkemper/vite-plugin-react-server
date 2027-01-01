@@ -12,6 +12,7 @@
 export const env = {
   BASE_URL: import.meta.env.BASE_URL || "/",
   PUBLIC_ORIGIN: import.meta.env.PUBLIC_ORIGIN ?? "",
+  RSC_OUTPUT_PATH: import.meta.env.RSC_OUTPUT_PATH || "index.rsc",
   DEV: import.meta.env.DEV,
   MODE: import.meta.env.MODE,
   PROD: import.meta.env.PROD,

@@ -15,6 +15,8 @@ import {
   OUTCOME_HEADER,
   routeFromFlightUrl,
 } from "./outcomeHeader.js";
+import { basePathOf } from "./basePath.js";
+import { env } from "#env";
 import { NOT_FOUND_FIELD } from "../router/loaderSignals.js";
 
 /**
@@ -47,6 +49,19 @@ const NO_ACTION_SERVER =
   "No server handled the action. A static build (dist/static on a static " +
   "host, or vite preview) has nothing to run server actions; serve the " +
   "build with an action handler (docs/server-actions.md#hosting).";
+
+/**
+ * The document address a followed redirect landed on. The app's root under a
+ * base keeps its slash (`/app/?q=a`): `/app` is outside the base, both for a
+ * host and for the router that strips it.
+ */
+const redirectedDocument = (url: string, moduleBaseURL: string): string => {
+  const route = routeFromFlightUrl(url, undefined, env.RSC_OUTPUT_PATH);
+  const bare = basePathOf(moduleBaseURL).slice(0, -1);
+  return bare && (route === bare || route.startsWith(`${bare}?`))
+    ? `${bare}/${route.slice(bare.length)}`
+    : route;
+};
 
 export const createCallServer = (
   moduleBaseURL: string,
@@ -88,7 +103,7 @@ export const createCallServer = (
     // only the address bar is behind (same shape as a followed loader
     // redirect on a GET).
     if (response.redirected && response.ok && declaredFlight) {
-      const route = routeFromFlightUrl(response.url);
+      const route = redirectedDocument(response.url, moduleBaseURL);
       const page = await decode();
       if (hooks.onRedirect) hooks.onRedirect(route, page);
       else if (typeof window !== "undefined") window.location.assign(route);

@@ -1,3 +1,6 @@
+import { RSC_OUTPUT_PATH } from "../config/routeExportNames.js";
+import { basePathOf, joinBaseURL } from "./basePath.js";
+
 /**
  * The terminal-outcome header: `x-vprs-outcome`. A response that is NOT plain
  * page/action content declares what it is, so clients branch on a contract
@@ -30,6 +33,15 @@ export const OUTCOME = {
 export type Outcome = (typeof OUTCOME)[keyof typeof OUTCOME];
 
 /**
+ * A `redirect()` target as the Location a server sends. The target is
+ * app-relative (like a `Link`'s `to`) and a Location is a browser address, so
+ * the handler that writes the header adds the deploy base, always: under
+ * `/app/` the route `/app/x` is `/app/app/x`. An absolute url stays as it is.
+ */
+export const redirectLocation = (to: string, base = "/"): string =>
+  to.startsWith("/") ? joinBaseURL(basePathOf(base))(to) : to;
+
+/**
  * A redirect target as a flight URL: a loader or action `redirect("/next/")`
  * answers a flight request with a 3xx pointing at the TARGET's flight — fetch
  * follows it, the client decodes the target page, and the router fixes the
@@ -38,12 +50,16 @@ export type Outcome = (typeof OUTCOME)[keyof typeof OUTCOME];
  */
 export const flightRedirectLocation = (
   to: string,
-  flightFile = "index.rsc"
+  flightFile: string = RSC_OUTPUT_PATH,
+  base = "/"
 ): string => {
   const tailAt = to.search(/[?#]/);
   const pathname = tailAt === -1 ? to : to.slice(0, tailAt);
   const tail = tailAt === -1 ? "" : to.slice(tailAt);
-  return pathname.replace(/\/$/, "") + "/" + flightFile + tail;
+  return redirectLocation(
+    pathname.replace(/\/$/, "") + "/" + flightFile + tail,
+    base
+  );
 };
 
 /**
@@ -53,12 +69,13 @@ export const flightRedirectLocation = (
  */
 export const routeFromFlightUrl = (
   url: string,
-  toRoute: (pathname: string) => string = (pathname) => pathname
+  toRoute: (pathname: string) => string = (pathname) => pathname,
+  flightFile: string = RSC_OUTPUT_PATH
 ): string => {
   const { pathname, search } = new URL(url);
   let route = toRoute(pathname);
-  if (route.endsWith("/index.rsc")) {
-    route = route.slice(0, -"/index.rsc".length) || "/";
+  if (route.endsWith(`/${flightFile}`)) {
+    route = route.slice(0, -(flightFile.length + 1)) || "/";
   }
   return route + search;
 };
