@@ -11,10 +11,13 @@ export default defineConfig({
                                        // execution paradigm; see below
     moduleBase: "src",
     Page: "src/page.tsx",              // string or (url: string) => string
-    build: { pages: ["/"] },
+                                       // (build.pages, below, lists the urls)
+
+    // Optional — "esm" (default) or "webpack"; see "Transport" below
+    transport: process.env.NODE_ENV === "production" ? "webpack" : "esm",
 
     // Optional — file-based routing (replaces Page/props/build.pages, see below)
-    routes: { dir: "routes" },         // scans src/routes/** — see docs/routing.md
+    // routes: { dir: "routes" },      // scans src/routes/** — see docs/routing.md
 
     // Optional — component resolution
     props: "src/props.ts",             // string or (url: string) => string
@@ -22,14 +25,10 @@ export default defineConfig({
     Root: "src/Root.tsx",              // string — root wrapper component
     pageExportName: "Page",            // named export to use from Page file
     propsExportName: "props",          // named export to use from props file
-    clientEntry: "src/client.tsx",     // optional — see "Client entry" below
+    // clientEntry: "src/client.tsx",  // rarely needed — see "Client entry" below
 
     // Optional — direct component references (react-server condition only)
-    components: {
-      Page: MyPage,
-      Html: MyHtml,
-      Root: MyRoot,
-    },
+    // components: { Page: MyPage, Html: MyHtml, Root: MyRoot },
 
     // Optional — URL handling
     moduleBasePath: "",                // second arg to renderToPipeableStream
@@ -71,15 +70,13 @@ export default defineConfig({
       // `boolean | { outDir?, minify?, transport? }`. See docs/edge.md.
       //   edge: false             — opt out
       //   edge: { minify: false } — keep on, tune a default
-      //   transport: "esm" (default, import-at-request-time client refs) or
-      //   "webpack" (baked client manifest — the self-contained deploy model);
-      //   defaults from the top-level `transport` option when set.
+      //   transport: follows the top-level `transport`; set that one instead
       edge: true,
     },
 
     // Optional — workers
-    htmlWorkerPath: "./custom-html-worker.js",
-    rscWorkerPath: "./custom-rsc-worker.js",
+    // htmlWorkerPath: "./custom-html-worker.js",
+    // rscWorkerPath: "./custom-rsc-worker.js",
     rscTimeout: 5000,
     htmlTimeout: 15000,
     htmlWorkerStartupTimeout: 5000,
@@ -150,7 +147,7 @@ components: { Html: MyHtml },
 
 For the conventional setup — an `index.html` with `<script type="module" src="/src/client.tsx">` (or similar) — you do **not** need to set `clientEntry`. vprs leaves that file to Vite's own entry-point discovery and won't add it as a duplicate input, even if the file carries a `"use client"` directive.
 
-Set `clientEntry` only when the client entry isn't referenced from `index.html` and needs to be picked up another way.
+Set `clientEntry` only when the client entry isn't referenced from `index.html` and needs to be picked up another way. Naming an entry `index.html` already loads is a mistake: an `"esm"` build then warns that per-request documents will not hydrate. With `transport: "webpack"`, load the entry from `index.html` instead: naming a `"use client"` entry here fails that build.
 
 ## Runner
 
@@ -209,6 +206,7 @@ Detection runs once at config-time via [`vitefu.crawlFrameworkPkgs`](https://git
 
 ```ts
 vitePluginReactServer({
+  runner: "isolated",
   // ... other options ...
   clientPackages: ["@my-org/internal-ui"],
   excludeClientPackages: [
@@ -258,16 +256,77 @@ export default defineConfig({
 
 ## Transport
 
-The deploy's RSC flight flavor. Default `"esm"` — module references are URLs
-the browser imports directly; the best DX for static sites with no
-per-request rendering.
+The deploy's RSC flight flavor. One rule picks it:
+
+- **`"esm"`** (the default) for static sites and for development.
+- **`"webpack"`** for production when the app has server actions or renders per
+  request, on a Node host as much as on an edge runtime.
+
+Action ids are checked against a sealed list under both transports, and server
+references in action arguments are refused (see
+[Server Actions → Security](./server-actions.md#security)). `"webpack"`
+additionally limits client modules to a list the build wrote: rendering a
+reference that is not on it is an error. With `"esm"` a client reference is a
+path under `moduleBaseURL`, taken from what the build registered rather than
+from the request, and imported without a second check.
+
+The option is a plain value, so setting it per mode is ordinary JavaScript,
+and this is the config that follows the rule:
 
 ```ts
 vitePluginReactServer({
-  runner: "isolated",
-  transport: "webpack",
+  runner: "isolated", // or "main"
+  moduleBase: "src",
+  routes: { dir: "routes" },
+  transport: process.env.NODE_ENV === "production" ? "webpack" : "esm",
 });
 ```
+
+Dev and production are separate sessions, each internally coherent, so a
+flavor per mode is safe in a way that mixing flavors within one deploy is not.
+In dev there is no built list for `"webpack"` to check against, so it closes
+nothing off there. `runner: "edge"` refuses `"esm"` in every mode, dev
+included; set the plain `transport: "webpack"` with it.
+
+### Serving a webpack build
+
+`"webpack"` needs the edge bake (`build.edge`, on by default; `false` is a
+config error) and is served through the pair it writes: `render.js` renders the
+flight, `consumer.js` turns it into HTML with the listed client modules
+compiled in. On a Node server:
+
+```ts
+// server.ts
+import { createServer } from "node:http";
+import { createRequestHandler, toNodeListener } from "vite-plugin-react-server/request-handler";
+import { createEdgeRenderHook } from "vite-plugin-react-server/edge";
+import * as bundle from "./dist/server-edge/render.js";
+import { renderFlightToHtml } from "./dist/server-edge/consumer.js";
+
+const app = createRequestHandler({
+  staticDir: "dist/static",
+  render: createEdgeRenderHook(bundle, { renderFlightToHtml }),
+  action: bundle.handleRouteAction,
+});
+
+createServer(toNodeListener(app)).listen(3000);
+```
+
+Start it with `NODE_ENV=production` and without `--conditions`. Leaving out
+`renderFlightToHtml` also works on Node: vprs's own renderer then imports
+client modules from `dist/client` at request time instead of using the
+compiled-in ones. For other hosts see [Edge / Single-Isolate](./edge.md).
+
+### What it means for stack traces
+
+In development nothing: server, client and action errors name the source
+module under both transports. In production, server component and action
+errors point into the baked `render.js` under both, and browser errors into the
+same hashed chunks. The one difference is a client component that throws while
+the server renders it to HTML: `consumer.js` is one minified file, where the
+renderer that imports from `dist/client` names the module's own file.
+
+### One flavor per deploy
 
 With `"webpack"` the whole deploy carries one flavor, and every artifact
 renders once, in that flavor: the option defaults the edge bake to the
@@ -281,8 +340,7 @@ agree. Build events and metrics are unchanged: the pair render owns the same
 emits.
 
 The dev server follows the option too: with `"webpack"` it renders
-webpack-flavored flight and the browser decodes it live — dev and production
-run the same transport, no parity caveats.
+webpack-flavored flight and the browser decodes it live.
 
 Do not hand-mix flavors instead: an esm-hydrated document cannot decode a
 webpack `.rsc` (and vice versa), so serving both to one client breaks
@@ -290,23 +348,10 @@ navigation between them. Per-surface splits are fine only when a single
 surface actually serves a given deploy — which is exactly what this option
 exists to make unnecessary.
 
-The option is a plain value, so per-mode policy is ordinary JavaScript:
-
-```ts
-vitePluginReactServer({
-  runner: "isolated",
-  transport: process.env.NODE_ENV === "production" ? "webpack" : "esm",
-});
-```
-
-Dev and production are separate sessions — each is internally coherent — so
-choosing a flavor per mode is safe in a way per-route mixing within one
-deploy never is.
-
 The [vprs-starter](https://github.com/nicobrinkkemper/vprs-starter) is the
-living example: one `transport: "webpack"` line, and its Vercel deploy serves
-`/about` from CDN snapshots while `/` renders per request — with client-side
-navigation across that boundary, which is precisely what one flavor buys.
+living example: `runner: "edge"` with `transport: "webpack"`, and its Vercel
+deploy serves `/about` from CDN snapshots while `/` renders per request — with
+client-side navigation across that boundary, which is precisely what one flavor buys.
 
 ## Metric Watcher
 

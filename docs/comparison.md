@@ -16,8 +16,10 @@ opinion on how your React app is built, so the optimizations that fit your app
 are yours to add rather than a general-purpose set baked in for you (more on
 that under
 [What you get for wiring it yourself](#what-you-get-for-wiring-it-yourself)).
-The RSC transport underneath is supplied by `react-server-loader`; treat it as
-an implementation detail, not a knob you tune.
+The RSC transport underneath is supplied by `react-server-loader`. The one
+choice to make there is `"esm"` for a static site or `"webpack"` for production
+with server actions or per-request rendering
+([Configuration → Transport](./configuration.md#transport)).
 
 ## At a glance
 
@@ -130,6 +132,12 @@ process is a startup error instead of a silent difference.
 
 ## Is the ESM transport safe in production?
 
+Yes. Action ids are checked against a sealed list under both transports, and
+server references in action arguments are refused. For production with server
+actions or per-request rendering, still pick
+[`transport: "webpack"`](./configuration.md#transport), on Node hosts too: it
+additionally limits client modules to a list the build wrote.
+
 A fair question, because `react-server-dom-esm` is published with a warning that
 it is for internal testing, not production. That warning is about the transport
 in isolation. On its own it resolves a client-supplied reference id by importing
@@ -162,9 +170,9 @@ scope on purpose:
   optimization, or plugin ecosystem. vprs transforms RSC boundaries, runs the
   workers, and emits ESM; the rest of the app is yours.
 - **No pluggable transport.** vprs renders through the transports
-  `react-server-loader` vendors: the ESM transport (`react-server-dom-esm`)
-  everywhere, plus a vendored webpack transport that only the
-  [edge bake](./edge.md) can select (`build.edge.transport: "webpack"`). If
+  `react-server-loader` vendors, picked with the
+  [`transport` option](./configuration.md#transport): `"esm"`
+  (`react-server-dom-esm`, the default) or `"webpack"`. If
   your pipeline needs to bring its own transport build, use
   `@vitejs/plugin-rsc`.
 - **No deployment/hosting layer.** The build emits ESM and a static directory;
@@ -172,9 +180,10 @@ scope on purpose:
   The static output runs anywhere (including the edge). Dynamic SSR has two
   shapes: the default worker-based build (Node, `worker_threads`) and the
   [single-isolate edge bundle](./edge.md), which needs no workers and no
-  `--conditions` flag. How far that bundle reaches is set by its transport
-  (`build.edge.transport`): the default `"esm"` render imports built modules
-  off disk, so it targets Node-compatible hosts; `"webpack"` bakes a closed
+  `--conditions` flag. In production build that bundle with
+  `transport: "webpack"`. The transport also sets how far it reaches: the
+  default `"esm"` render imports built modules
+  off disk, so it only runs on Node-compatible hosts; `"webpack"` bakes a closed
   module map plus a consumer bundle with no `node:` imports, which is what
   filesystem-less runtimes (Cloudflare Workers, Deno Deploy) require. See
   [Build Output → Where it runs](./build-output.md#where-it-runs-static-anywhere-dynamic-on-node).

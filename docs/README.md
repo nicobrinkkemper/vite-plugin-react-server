@@ -29,8 +29,9 @@ function). `createRequestHandler` serves the static output correctly,
 dispatches `"use server"` [actions](./server-actions.md) through the sealed
 baked gate, and renders dynamic routes per request through the
 [single-isolate edge bundle](./edge.md): flash-free streaming SSR from one
-Web `fetch` handler, no workers and no `--conditions`. Cloudflare Workers
-and Deno Deploy work via the webpack transport's baked consumer.
+Web `fetch` handler, no workers and no `--conditions`. Build it with
+[`transport: "webpack"`](./configuration.md#transport), on Node too; its baked
+consumer is also what Cloudflare Workers and Deno Deploy run.
 [Build Output → Using the ESM modules in a server](./build-output.md#using-the-esm-modules-in-a-server) ·
 [Examples → Dynamic Server](./examples.md#dynamic-server-node--express)
 

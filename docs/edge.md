@@ -14,25 +14,32 @@ handler.
 
 One naming precision: "edge" here refers to the single-isolate *shape*, not to a
 literal V8-isolate runtime. Which runtimes the handler reaches is a property of
-the **transport** the render path uses, picked at build time
-(`build.edge.transport`):
+the **transport** the render path uses, picked at build time with the
+top-level [`transport`](./configuration.md#transport) option. The rule is the
+same on every host: `"esm"` for static sites and development, `"webpack"` for
+production when the app has server actions or renders per request. Serving this
+bundle means one of those two, so production uses `"webpack"`, on Node as well.
 
 - **`"esm"`** (the default) resolves client islands with
   `import(moduleBaseURL + id)` off disk and react-dom through the Node module
-  resolver at request time. Its homes are **Node-compatible hosts**: Node
-  servers, Bun, Vercel/Netlify Node functions.
+  resolver at request time. That can only run on **Node-compatible hosts**
+  (Node servers, Bun, Vercel/Netlify Node functions), and running there does
+  not make it the one to pick.
 - **`"webpack"`** resolves references through a closed module map instead, and
   the bake additionally emits a baked **consumer**
   (`dist/server-edge/consumer.js`): client React plus every client-reference
   module behind a closed registry. That pair composes to a bundle with **no
   `node:` imports and no `process` dependency** — what a filesystem-less
-  runtime (Cloudflare Workers, Deno Deploy) requires. Serve it through
-  `vite-plugin-react-server/edge/web` — see
+  runtime (Cloudflare Workers, Deno Deploy) requires. On Node, serve it
+  [as shown below](#serve-it-createedgerequesthandler); on those runtimes
+  through `vite-plugin-react-server/edge/web` — see
   [Workers / Deno](#workers--deno-the-baked-consumer-and-edgeweb) below.
 
 Under runner `"main"` or `"isolated"` the bake is **additive**: the normal
 `dist/server` / `dist/static` output is untouched, dev is unaffected, and a
-bake failure warns without failing the build. Declaring **`runner: "edge"`**
+bake failure warns without failing the build. With `transport: "webpack"` the
+page snapshots render through the pair, so there a failed bake does fail the
+build of an app with prerendered pages. Declaring **`runner: "edge"`**
 promotes the pair to the paradigm: the build requires `transport: "webpack"`,
 `build.edge: false` is a config-time contradiction, the SSG snapshots render
 through the pair, and a bake failure fails the build — an edge-runner build
@@ -91,6 +98,7 @@ vitePluginReactServer({
   moduleBase: "src",
   Page: "src/page.tsx",
   props: "src/props.ts",
+  transport: process.env.NODE_ENV === "production" ? "webpack" : "esm",
   build: {
     pages: ["/"],
     // edge is ON by default. Omit it entirely to get the defaults, or:
@@ -100,12 +108,12 @@ vitePluginReactServer({
 });
 ```
 
-`build.edge` is `boolean | { outDir?, minify? }`, default **`true`**. Under
+`build.edge` is `boolean | { outDir?, minify?, transport? }`, default **`true`**. Under
 runner `"main"` or `"isolated"` the bundle is additive — the worker-based
-`dist/server` build is untouched, and a bake failure is a warning, never a
-build failure. Under runner `"edge"` the same knob describes the serving
-artifact itself: a bake failure fails the build, and `edge: false` is a
-config-time contradiction (see above).
+`dist/server` build is untouched, and a bake failure is a warning, unless
+`transport: "webpack"` has pages to prerender through it. Under runner `"edge"`
+the same knob describes the serving artifact itself: a bake failure fails the
+build, and `edge: false` is a config-time contradiction (see above).
 
 | form                     | meaning |
 | ------------------------ | ------- |
@@ -125,9 +133,10 @@ Hand the baked bundle to `createEdgeRequestHandler` and you have the server:
 
 ```ts
 import * as bundle from "./dist/server-edge/render.js";
+import { renderFlightToHtml } from "./dist/server-edge/consumer.js";
 import { createEdgeRequestHandler } from "vite-plugin-react-server/edge";
 
-export const handler = createEdgeRequestHandler(bundle);
+export const handler = createEdgeRequestHandler(bundle, { renderFlightToHtml });
 
 export default { fetch: handler };   // Node server, Bun, a Node serverless function
 ```
@@ -146,7 +155,9 @@ platforms this handler exists to serve.
 module with or without `--conditions react-server`, so it is safe to import from
 code that a react-server-condition build also loads.
 
-This entry injects vprs's own flight → HTML renderer as the default — which
+`consumer.js` exists only under `transport: "webpack"`. Without it, call
+`createEdgeRequestHandler(bundle)`: this entry injects vprs's own flight → HTML
+renderer as the default — which
 resolves react-dom through the Node module resolver, and is exactly what keeps
 `createEdgeRequestHandler(bundle)` zero-config on Node. Bundling for a Worker,
 use `/edge/web` instead (next section): same factories, no Node renderer in the
@@ -178,10 +189,12 @@ import { createServer } from "node:http";
 import { createRequestHandler, toNodeListener } from "vite-plugin-react-server/request-handler";
 import { createEdgeRenderHook } from "vite-plugin-react-server/edge";
 import * as bundle from "./dist/server-edge/render.js";
+import { renderFlightToHtml } from "./dist/server-edge/consumer.js";
 
 const app = createRequestHandler({
   staticDir: "dist/static",
-  render: createEdgeRenderHook(bundle),   // null for a route it doesn't render
+  // null for a route it doesn't render
+  render: createEdgeRenderHook(bundle, { renderFlightToHtml }),
   action: bundle.handleRouteAction,
 });
 
@@ -190,7 +203,7 @@ createServer(toNodeListener(app)).listen(8787);
 
 ## Workers / Deno: the baked consumer and `/edge/web`
 
-With `build.edge.transport: "webpack"`, the bake emits **two** bundles:
+With `transport: "webpack"`, the bake emits **two** bundles:
 
 - `dist/server-edge/render.js` — the producer, as above, rendering through the
   webpack transport's closed client manifest.
@@ -237,7 +250,9 @@ Two constraints to know:
 
 `createEdgeRequestHandler` is built on `createEdgeHandler`, which composes the
 producer and the HTML render into a standard Web `(Request) => Response` handler.
-Reach for it directly only to drive the producer yourself:
+Reach for it directly only to drive the producer yourself. This is the `"esm"`
+form; `createEdgeRequestHandler` is what passes a webpack bundle's flavor and
+module map along, so stay with it there:
 
 ```ts
 import {
@@ -288,9 +303,11 @@ production (Vercel's `includeFiles` glob skips dot-dirs, and its tracer will not
 follow a JSON import). Baking it into the module the server already imports
 leaves nothing extra to ship.
 
-Only when driving `createEdgeHandler` yourself do you pass them by hand:
+Only when driving `createEdgeHandler` yourself, on an `"esm"` bundle, do you
+pass them by hand:
 
 ```ts
+// "esm" bundle only; a webpack bundle goes through createEdgeRequestHandler
 import * as bundle from "./dist/server-edge/render.js";
 
 createEdgeHandler({
@@ -333,7 +350,10 @@ The `examples/hello-world` example ships a complete one — see
 `renderRouteToDocument`, so `GET /` is a full HTML document from the `Html`
 component, not the partial markup from `renderRouteToFlight`. The `<title>`
 in that example's `index.html` is the dev tab only and is not part of this
-document:
+document. The example is a demo of the default `"esm"` build and drives
+`createEdgeHandler` by hand, so it does not serve a `transport: "webpack"`
+build; for that, use the server under
+[Serve it](#serve-it-createedgerequesthandler):
 
 ```bash
 cd examples/hello-world
@@ -354,7 +374,7 @@ renderRouteToDocument(url, { request, platform, cssFiles, globalCss }): Promise<
 }>
 ```
 
-`createEdgeHandler`'s **document mode** drives it: it renders `full` to a complete
+`createEdgeRequestHandler` drives it, under either transport: it renders `full` to a complete
 HTML document and delivers `headless` inline, so the browser hydrates in place.
 Its `inlineFlight` option picks the delivery: `"blob"` (default) buffers the
 document and splices the whole flight in as one `<script id="vprs-flight">`;
@@ -364,19 +384,20 @@ buffering, TTFB is the shell flush. Under a script-src CSP pass `nonce`: the
 interleaved scripts are executable and are stamped with it.
 
 ```ts
-const handler = createEdgeHandler({
-  // Spread opts. The handler passes `{ request, platform }` so a loader can
-  // read cookies, headers, and host bindings along with `cssFiles`.
-  renderDocument: (url, opts) =>
-    renderRouteToDocument(url, { ...opts, cssFiles }),
-  moduleBaseURL: pathToFileURL(join(buildDir, "client")).href + "/", // ssr bundle, on disk
-  bootstrapModules: ["/" + clientEntry],
+import * as bundle from "./dist/server-edge/render.js";
+import { renderFlightToHtml } from "./dist/server-edge/consumer.js"; // transport: "webpack"
+import { createEdgeRequestHandler } from "vite-plugin-react-server/edge";
+
+const handler = createEdgeRequestHandler(bundle, {
+  renderFlightToHtml,
+  inlineFlight: "stream", // default: what `build.inlineFlight` was built with
 });
 ```
 
-> The in-process render decodes the flight under client React and resolves
+> With `consumer.js` the client components are compiled in. Without it, the
+> in-process render decodes the flight under client React and resolves
 > client-component references by importing them from the **ssr bundle**
-> (`dist/client`) — so `moduleBaseURL` here is that directory as a **file URL**,
+> (`dist/client`) — so the baked `moduleBaseURL` is that directory as a **file URL**,
 > not the browser's HTTP base. The browser hydrates from its own base separately;
 > the client-component filenames are hash-identical across `dist/client` and
 > `dist/static`, so the same refs resolve on both sides.
@@ -403,13 +424,14 @@ path never disk-imports the transport.
 
 ```ts
 import { createRequestHandler } from "vite-plugin-react-server/request-handler";
-
-const { renderRouteToDocument, handleRouteAction } = await import(edgeBundleUrl);
+import { createEdgeRenderHook } from "vite-plugin-react-server/edge";
+import * as bundle from "./dist/server-edge/render.js";
+import { renderFlightToHtml } from "./dist/server-edge/consumer.js";
 
 const handler = createRequestHandler({
-  staticDir,
-  action: (request) => handleRouteAction(request, { projectRoot }), // baked gate (a function)
-  render: async (pathname, request) => { /* renderDocument for dynamic routes */ },
+  staticDir: "dist/static",
+  action: bundle.handleRouteAction, // baked gate (a function)
+  render: createEdgeRenderHook(bundle, { renderFlightToHtml }), // dynamic routes
 });
 ```
 
@@ -442,12 +464,11 @@ import "./start.js";
 ## When to use it
 
 - **Use it** for any single-process deploy where you want flash-free streaming
-  SSR without `worker_threads` or a `--conditions` flag — the default transport
-  on Node-compatible hosts, the webpack transport (+ baked consumer) on
+  SSR without `worker_threads` or a `--conditions` flag. Build it with
+  `transport: "webpack"` and serve it with the baked consumer, on Node as on
   Cloudflare Workers / Deno Deploy.
-- **Stick with the default** worker-based build for Node servers that already
-  run under `--conditions react-server`, or for purely static (SSG) hosting —
-  the edge bundle is an extra artifact you do not need there.
+- **Skip it** for purely static (SSG) hosting: the edge bundle is an extra
+  artifact you do not need there.
 
 ## Limitations
 
