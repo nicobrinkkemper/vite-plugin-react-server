@@ -1,4 +1,4 @@
-import { readFileSync, type Stats } from "node:fs";
+import { readFileSync, statSync, type Stats } from "node:fs";
 import { stat } from "node:fs/promises";
 import { detectClientModule } from "react-server-loader/directives";
 import type { ServerResponse } from "node:http";
@@ -360,6 +360,14 @@ export function watchTrailingChanges(server: {
   // States reported from here, which chokidar may still report itself.
   const reportedHere = new Map<string, Stats>();
   const read = (file: string) => stat(file).catch(() => undefined);
+  // The macOS watcher reports a change without stats.
+  const readNow = (file: string) => {
+    try {
+      return statSync(file);
+    } catch {
+      return undefined;
+    }
+  };
   const isSame = (a: Stats, b: Stats) =>
     a.mtimeMs === b.mtimeMs && a.size === b.size;
   const emit = watcher.emit.bind(watcher) as (
@@ -392,8 +400,10 @@ export function watchTrailingChanges(server: {
   };
 
   watcher.emit = ((event: string | symbol, ...args: unknown[]) => {
-    const [file, stats] = args as [string, Stats | undefined];
-    if (event !== "change" || !stats) return emit(event, ...args);
+    if (event !== "change") return emit(event, ...args);
+    const [file, reported] = args as [string, Stats | undefined];
+    const stats = reported ?? readNow(file);
+    if (!stats) return emit(event, ...args);
     const known = reportedHere.get(file);
     reportedHere.delete(file);
     if (!known || !isSame(known, stats)) report(file, stats);

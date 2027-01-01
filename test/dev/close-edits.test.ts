@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { EventEmitter } from "node:events";
 import { mkdir, open, rm, symlink, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { createServer, type ViteDevServer } from "vite";
@@ -147,6 +148,26 @@ describe("two edits in quick succession", () => {
     expect(fileEvents - before).toBe(1);
     expect(await render()).toContain("slow-save");
   }, 30000);
+});
+
+describe("a save reported without stats, as the macOS watcher does", () => {
+  it("is announced once its content is there", async () => {
+    const file = `${testDir}-no-stats.css`;
+    const watcher = new EventEmitter() as ViteDevServer["watcher"];
+    watchTrailingChanges({ watcher });
+    let events = 0;
+    watcher.on("change", () => events++);
+    try {
+      await writeFile(file, "");
+      watcher.emit("change", file);
+      expect(events).toBe(0);
+      await writeFile(file, "a {}");
+      await sleep(200);
+      expect(events).toBe(1);
+    } finally {
+      await rm(file, { force: true });
+    }
+  });
 });
 
 describe("two edits in quick succession under a polling watcher", () => {
