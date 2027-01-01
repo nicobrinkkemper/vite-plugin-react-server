@@ -155,6 +155,20 @@ export const serverReferenceClientPlugin: VitePluginFn = (userOptions) => {
   let viteBase = "/";
   let isServe = false;
 
+  const clientProxy = (realPath: string, src: string, exportNames: string[]) => {
+    const normalizedPath = normalizer ? normalizer(realPath)[1] : realPath;
+    let hostedId = moduleID ? moduleID(normalizedPath, src, false) : normalizedPath;
+    // The server registers a client package's module under a rooted id.
+    if (
+      !hostedId.startsWith("/") &&
+      buildClientPackagesPattern(userOptions.clientPackages ?? [])?.test(realPath)
+    ) {
+      hostedId = "/" + hostedId;
+    }
+    return serverReferenceProxyModule(hostedId, exportNames, viteBase);
+  };
+
+
   return {
     name: "vite-plugin-react-server:server-reference-client",
     enforce: "pre",
@@ -223,18 +237,8 @@ export const serverReferenceClientPlugin: VitePluginFn = (userOptions) => {
         // Not actually a "use server" module — hand back the real source.
         if (!exportNames) return src;
 
-        const normalizedPath = normalizer ? normalizer(realPath)[1] : realPath;
-        let hostedId = moduleID ? moduleID(normalizedPath, src, false) : normalizedPath;
-        // The server registers a client package's module under a rooted id.
-        if (
-          !hostedId.startsWith("/") &&
-          buildClientPackagesPattern(userOptions.clientPackages ?? [])?.test(realPath)
-        ) {
-          hostedId = "/" + hostedId;
-        }
-
         return this.environment?.name === "client"
-          ? serverReferenceProxyModule(hostedId, exportNames, viteBase)
+          ? clientProxy(realPath, src, exportNames)
           : serverReferenceSsrStubModule(exportNames);
       },
     },
@@ -242,10 +246,16 @@ export const serverReferenceClientPlugin: VitePluginFn = (userOptions) => {
     // Runs ahead of Vite's import analysis, which resolves the re-export. The
     // transformer's own hook runs after it, too late to add an import.
     transform: {
-      filter: { id: NODE_MODULES, code: /use server/ },
+      filter: { id: /\.[cm]?[jt]sx?(?:\?|$)/, code: /use server/ },
       async handler(code, id) {
         if (!isServe || this.environment?.name !== "client") return null;
-        if (!NODE_MODULES.test(id)) return null;
+        if (!NODE_MODULES.test(id)) {
+          // Keep the original module in Vite's graph so edits invalidate its proxy.
+          if (id.startsWith("\0") || id.includes("?") || !/\.[cm]?[jt]sx?$/.test(id)) return null;
+          if (!code.includes("use server") || !hasLeadingDirective(code)) return null;
+          const names = await serverModuleExports(code, id);
+          return names ? { code: clientProxy(id, code, names), map: null } : null;
+        }
         const redirect = await redirectToProxy(code, id);
         return redirect === null ? null : { code: redirect, map: null };
       },
