@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { vi, describe, it, expect, beforeAll, afterAll } from "vitest";
 import { createServer, type ViteDevServer } from "vite";
 import { vitePluginReactServer } from "vite-plugin-react-server";
 import { resolve, join } from "node:path";
@@ -45,8 +45,11 @@ export { del as delete };
 const files: Record<string, string> = {
   ...packageFiles("fake-kit"),
   ...packageFiles("plain-dep"),
+  "src/actions.ts": `"use server";
+export async function local(n: number) { return "server-only " + n; }`,
   "src/Toolbar.client.tsx": `"use client";
 import React from "react";
+import { local } from "./actions.js";
 ${packages
   .map(
     (name, i) => `import { save as save${i} } from "${name}";
@@ -162,6 +165,38 @@ describe.each([
     await visit("/src/Toolbar.client.tsx");
     return modules;
   };
+
+  it("resolves the browser imports of a local action without a .server suffix", async () => {
+    const response = await fetch(origin + "/src/actions.ts");
+    expect(response.status).toBe(200);
+    const code = (await response.text()).split("//# sourceMappingURL")[0];
+    expect(code).not.toContain("server-only");
+    expect(code).not.toMatch(/from\s*["'](?:react-server-dom-|vite-plugin-react-server)/);
+    const id = code.match(/createServerReference\("([^"]+#local)"/)?.[1];
+    expect(id).toBeTruthy();
+    const registered = await server.environments.server.transformRequest(join(root, "src/actions.ts"));
+    expect(registered?.code).toContain(`"${id!.split("#")[0]}", "local"`);
+
+    const result = await fetch(origin + "/", {
+      method: "POST",
+      headers: {
+        Accept: "text/x-component",
+        "Content-Type": "application/json",
+        "x-rsc-action": id!,
+      },
+      body: "[7]",
+    });
+    expect(await result.text()).toContain("server-only 7");
+
+    await writeFile(
+      join(root, "src/actions.ts"),
+      files["src/actions.ts"] + "\nexport async function added() { return 1; }"
+    );
+    await vi.waitFor(async () => {
+      const updated = await fetch(origin + "/src/actions.ts");
+      expect(await updated.text()).toContain("#added");
+    }, { timeout: 5000 });
+  });
 
   it("takes the route to the browser this suite is about", async () => {
     const urls = [...(await browserModules()).keys()];
