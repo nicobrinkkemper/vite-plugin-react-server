@@ -111,9 +111,29 @@ function rewriteHref(href: string, docDir: string, docs: DocEntry[]): string {
   return `${doc ? doc.route : githubUrl(target)}${hash}`;
 }
 
+/**
+ * GitHub's anchors for one page's headings, in document order: markdown-to-jsx's
+ * own slugs drop underscores and give a repeated heading the same id twice.
+ */
+function githubSlugger() {
+  const used = new Set<string>();
+  return (heading: string): string => {
+    const slug = heading
+      .trim()
+      .toLowerCase()
+      .replace(/[^\p{L}\p{M}\p{N}\p{Pc}\- ]/gu, "")
+      .replaceAll(" ", "-");
+    let id = slug;
+    for (let n = 1; used.has(id); n++) id = `${slug}-${n}`;
+    used.add(id);
+    return id;
+  };
+}
+
 /** markdown-to-jsx options for a doc living in directory `docDir`. */
 function mdOptions(docDir: string, docs: DocEntry[]) {
   return {
+    slugify: githubSlugger(),
     overrides: {
       a: {
         component: ({

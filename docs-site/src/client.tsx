@@ -13,7 +13,12 @@
  * Everything degrades gracefully: with JS disabled, the same `<a href>` links
  * are ordinary full-page navigations between the prerendered HTML files.
  */
-import React, { useEffect, useState, useTransition } from "react";
+import React, {
+  useEffect,
+  useLayoutEffect,
+  useState,
+  useTransition,
+} from "react";
 import type { ReactNode } from "react";
 import { createReactFetcher, hydrateOrRender } from "vite-plugin-react-server/utils";
 
@@ -83,7 +88,10 @@ function App({ initialNode }: { initialNode: ReactNode }) {
   // thenable here — vprs prerenders them with no Suspense markers to hydrate
   // against, and a client-only <Suspense> wrapper mismatches the prerender
   // (React #418). Navigation awaits the decode, then swaps the resolved node.
-  const [content, setContent] = useState<ReactNode>(initialNode);
+  const [{ content, hash }, setPage] = useState({
+    content: initialNode,
+    hash: "",
+  });
   const [, startTransition] = useTransition();
 
   useEffect(() => {
@@ -92,7 +100,7 @@ function App({ initialNode }: { initialNode: ReactNode }) {
     // Fetch a route's RSC payload, fully decode it, then swap it in. Awaiting
     // the decode (rather than use()-ing a thenable) keeps the current page
     // visible until the next is ready, with no Suspense boundary.
-    const go = (pathname: string) => {
+    const go = (pathname: string, hash = "") => {
       controller?.abort();
       controller = new AbortController();
       const signal = controller.signal;
@@ -101,7 +109,7 @@ function App({ initialNode }: { initialNode: ReactNode }) {
       )
         .then((node) => {
           if (!signal.aborted)
-            startTransition(() => setContent(node as ReactNode));
+            startTransition(() => setPage({ content: node as ReactNode, hash }));
         })
         .catch(() => {
           /* superseded or aborted — the replacing nav will render */
@@ -125,8 +133,8 @@ function App({ initialNode }: { initialNode: ReactNode }) {
       if (url.pathname === location.pathname && url.hash) return;
       e.preventDefault();
       history.pushState(null, "", url.pathname + url.hash);
-      go(url.pathname);
-      window.scrollTo(0, 0);
+      go(url.pathname, url.hash);
+      if (!url.hash) window.scrollTo(0, 0);
     };
 
     const onPopState = () => go(location.pathname);
@@ -139,6 +147,15 @@ function App({ initialNode }: { initialNode: ReactNode }) {
       controller?.abort();
     };
   }, []);
+
+  // A link to a heading on another page: the heading exists only once that page
+  // is in, and pushState scrolls nowhere by itself.
+  useLayoutEffect(() => {
+    if (!hash) return;
+    const target = document.getElementById(decodeURIComponent(hash.slice(1)));
+    if (target) target.scrollIntoView();
+    else window.scrollTo(0, 0);
+  }, [content, hash]);
 
   // Keep the document <title> in sync on client navigation. The Html wrapper
   // renders the correct per-route title at prerender (and on full loads); after
