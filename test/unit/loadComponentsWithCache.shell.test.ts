@@ -20,11 +20,13 @@ import { loadComponentsWithCache } from "../../plugin/worker/rsc/messageHandler.
 import { getCondition } from "../../plugin/config/getCondition.js";
 import { redirect } from "../../plugin/router/loaderSignals.js";
 
-// The dev-shell head-merge renders the Html wrapper around a Fragment page.
+// The dev-shell head-merge renders the Html wrapper around the / page.
 // An app Html that builds its <head> from pageProps (title, meta) needs the
 // route's props there too, or it throws and the dev page loses its head.
 
 const isReactServer = getCondition() === "react-server";
+
+const Page = () => null;
 
 const loader = async (id?: string) => {
   const base = String(id).split("#")[0];
@@ -42,11 +44,11 @@ const loader = async (id?: string) => {
         throw redirect("/login");
       },
     };
-  return { Page: () => null };
+  return { Page };
 };
 
 describe.skipIf(!isReactServer)("worker shell render", () => {
-  it("hands the route's props to the Html and keeps the page a Fragment", async () => {
+  it("hands the route's props to the Html and keeps the page", async () => {
     const result = await loadComponentsWithCache({
       shell: true,
       pagePath: "virtual:page",
@@ -54,7 +56,7 @@ describe.skipIf(!isReactServer)("worker shell render", () => {
       url: "/",
       loader,
     });
-    expect(result.PageComponent).toBe(React.Fragment);
+    expect(result.PageComponent).toBe(Page);
     expect(result.pageProps).toEqual({ title: "Home", url: "/" });
   });
 
@@ -66,6 +68,7 @@ describe.skipIf(!isReactServer)("worker shell render", () => {
       url: "/",
       loader,
     });
+    expect(result.PageComponent).toBe(React.Fragment);
     expect(result.pageProps).toEqual({});
   });
 
@@ -76,6 +79,7 @@ describe.skipIf(!isReactServer)("worker shell render", () => {
       url: "/",
       loader,
     });
+    expect(result.PageComponent).toBe(React.Fragment);
     expect(result.pageProps).toEqual({});
   });
 
@@ -87,6 +91,7 @@ describe.skipIf(!isReactServer)("worker shell render", () => {
       url: "/",
       loader,
     });
+    expect(result.PageComponent).toBe(React.Fragment);
     expect(result.pageProps).toEqual({});
   });
 });

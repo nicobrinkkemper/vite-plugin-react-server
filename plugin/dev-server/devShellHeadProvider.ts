@@ -14,6 +14,12 @@ import { extractHeadTagsFromFlight } from "./devShellHeadFlight.js";
  * hotUpdate signal) clears it, and the NEXT request re-renders lazily.
  */
 
+/**
+ * `errors` holds what the render went without: the failure of the / page or its
+ * props, and what the Html threw for lack of them.
+ */
+export type DevShellFlight = { payload: Uint8Array; errors: Error[] };
+
 export type DevShellHeadProvider = {
   getTags: () => Promise<HtmlTagDescriptor[]>;
   invalidate: () => void;
@@ -29,7 +35,7 @@ const RENDER_TIMEOUT_MS = 5_000;
 
 export function createDevShellHeadProvider(
   server: ViteDevServer,
-  renderShellFlight: () => Promise<Uint8Array>,
+  renderShellFlight: () => Promise<DevShellFlight>,
   logger: Logger
 ): DevShellHeadProvider {
   let cache: HtmlTagDescriptor[] | null = null;
@@ -51,17 +57,22 @@ export function createDevShellHeadProvider(
             timer.unref?.();
           }),
         ])
-          .then((payload) => {
+          .then(({ payload, errors }) => {
             const tags = extractHeadTagsFromFlight(payload);
             // An empty extraction is a failed render (error payload, worker
             // raced) — do NOT cache it, so the next html request retries
             // instead of pinning a bare shell.
             if (tags.length === 0) {
               throw new Error(
-                `no head elements found in the shell flight (${payload.length} bytes)`
+                [
+                  `no head elements found in the shell flight (${payload.length} bytes)`,
+                  ...errors.map((error) => error.message),
+                ].join("; ")
               );
             }
-            cache = tags;
+            // The page or its props may load the next time, and their failure
+            // is logged nowhere: a head without them is served, not kept.
+            if (errors.length === 0) cache = tags;
             return tags;
           })
           .catch((error) => {

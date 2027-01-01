@@ -19,6 +19,8 @@ export type HandleRscStreamFn<
         options: Omit<CreateHandlerOptions<ResolvedUserOptions>, 'onMetrics' | 'autoDiscover' | 'normalizer' | 'moduleID'> & {
           id?: string;
           type?: "INIT";
+          /** Dev-shell head render: see the worker's RscRenderOpt. */
+          shell?: boolean;
           onMetrics?: never;
           autoDiscover?: never;
           normalizer?: never;

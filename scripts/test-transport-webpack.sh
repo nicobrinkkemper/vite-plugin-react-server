@@ -21,6 +21,7 @@ SUITES=(
   test/dev/suspense-flight-roundtrip.test.ts
   test/dev/hmr.test.ts
   test/dev/dev-shell-nested-head.test.ts
+  test/dev/dev-shell-failing-props.test.ts
 )
 
 ./scripts/test-both.sh "${SUITES[@]}"

@@ -332,15 +332,16 @@ export async function loadComponentsWithCache(options: {
   rscOutputPath?: string;  // Transport suffix, for stripping when matching params
   stripHtmlSuffix?: boolean;  // .html-as-transport vs .html-as-content (router knob)
   request?: Request;  // Rebuilt from serializedRequest; threaded into loader ctx
-  /** Document-only render: Fragment page; only the route's props load, for the Html. */
+  /** Dev-shell head render: a page or props that fail to load are left out. */
   shell?: boolean;
   /**
-   * Written, not read, by this function: `moduleRunAt` is stamped (wall-clock,
+   * Written, not read, by this function. `shellPageError`: why a shell render
+   * goes on without its page and props. `moduleRunAt` is stamped (wall-clock,
    * once) right before the FIRST actual load call — the moment module code
    * runs, as opposed to cache hits. The caller folds it into the
    * module-resolution metric so a cold first batch is attributable.
    */
-  marks?: { moduleRunAt?: number };
+  marks?: { moduleRunAt?: number; shellPageError?: Error };
 }) {
   const {
     pagePath,
@@ -392,44 +393,37 @@ export async function loadComponentsWithCache(options: {
     );
   }
   if (options.shell) {
-    // Shell render: the document wrapper with NO page — the dev-shell
-    // head-merge asks for the Html component's <head>. The page is never
-    // rendered, but its module is loaded (props may live in it) so the Html
-    // gets the route's props, as in a route render: an app Html that builds
-    // its <head> from pageProps (title, meta) would otherwise throw or render
-    // an empty head. No page, or props that fail to load or redirect, give
-    // an empty object.
+    // Shell render: the dev-shell head-merge asks for the Html component's
+    // <head>. The page renders along, because React hoists a <title> it
+    // renders into that head. When the page or its props fail to load, or the
+    // props redirect, the document renders without them. Nobody asked for the
+    // page here, so that is no render error: the caller gets it as a shell
+    // error, and renders again for the next request.
     PageComponent = React.Fragment;
-    if (!pageProps && pagePath) {
-      try {
-        if (marks) marks.moduleRunAt ??= Date.now();
-        const result = await resolvePageAndProps({
-          pagePath,
-          propsPath,
-          pageExportName,
-          propsExportName,
-          url: normalizedUrl,
-          routePatterns,
-          stripHtmlSuffix,
-          request,
-          loader,
-          verbose: verbose || false,
-          logger,
-        });
-        if (result.type === "success") pageProps = result.pageProps;
-        else throw result.error;
-      } catch (error) {
-        // redirect()/notFound() from the props (an auth gate on the shell's
-        // header-less request) is control flow, not an error: no log.
-        if (!isLoaderSignal(error)) {
-          handleError({
-            error,
-            logger,
-            panicThreshold,
-            critical: false,
-            context: `rsc-worker: props for the dev shell (${url})`,
-            log: true,
-          });
+    if (pagePath) {
+      if (marks) marks.moduleRunAt ??= Date.now();
+      const result = await resolvePageAndProps({
+        pagePath,
+        propsPath,
+        pageExportName,
+        propsExportName,
+        url: normalizedUrl,
+        routePatterns,
+        stripHtmlSuffix,
+        request,
+        loader,
+        verbose: verbose || false,
+        logger,
+      });
+      if (result.type === "success") {
+        PageComponent = result.PageComponent;
+        pageProps ??= result.pageProps;
+      } else {
+        if (marks) marks.shellPageError = toError(result.error);
+        if (verbose) {
+          logger?.info(
+            `[rsc-worker] dev shell renders without the page of ${url}: ${result.error}`
+          );
         }
       }
     }
@@ -826,7 +820,7 @@ export async function messageHandler(
         // performance timeOrigin).
         const moduleResolutionStartTime = performance.now();
         const moduleResolveStartAt = Date.now();
-        const loadMarks: { moduleRunAt?: number } = {};
+        const loadMarks: { moduleRunAt?: number; shellPageError?: Error } = {};
 
         // Load modules (page, props, and components together) - same as server environment
         const projectRoot = msg.options.projectRoot || userOptions.projectRoot || workerData.userOptions?.projectRoot || process.cwd();
@@ -1080,6 +1074,22 @@ final buildConfig: ${JSON.stringify(buildConfig)}`
           })(),
         };
 
+        // A shell render without its page: an Html that needs the props throws
+        // because of them, so its errors go the same way as theirs.
+        const postShellError = (id: string, error: unknown) =>
+          msg.dataPort?.postMessage({
+            type: "SHELL_ERROR",
+            id,
+            // The message alone: an error may hold what postMessage cannot clone.
+            error: toError(error).message,
+          });
+        if (loadMarks.shellPageError) {
+          postShellError(currentStreamId, loadMarks.shellPageError);
+        }
+        const renderHandlers = loadMarks.shellPageError
+          ? { ...effectiveHandlers, onError: postShellError }
+          : effectiveHandlers;
+
         // Use handleRscRender for proper worker-side rendering
         let result: void;
 
@@ -1150,7 +1160,7 @@ final buildConfig: ${JSON.stringify(buildConfig)}`
               id: currentStreamId,
               reuseHeadlessStreamId: msg.options.reuseHeadlessStreamId,
             },
-            effectiveHandlers,
+            renderHandlers,
             undefined,
             headlessStreamElements,
             headlessStreamErrors
@@ -1176,7 +1186,7 @@ final buildConfig: ${JSON.stringify(buildConfig)}`
                   id: currentStreamId,
                   reuseHeadlessStreamId: msg.options.reuseHeadlessStreamId,
                 },
-                effectiveHandlers,
+                renderHandlers,
                 undefined,
                 headlessStreamElements,
                 headlessStreamErrors
@@ -1202,7 +1212,7 @@ final buildConfig: ${JSON.stringify(buildConfig)}`
                     id: currentStreamId,
                     reuseHeadlessStreamId: msg.options.reuseHeadlessStreamId,
                   },
-                  effectiveHandlers,
+                  renderHandlers,
                   undefined,
                   headlessStreamElements,
                   headlessStreamErrors
@@ -1220,7 +1230,7 @@ final buildConfig: ${JSON.stringify(buildConfig)}`
                     id: currentStreamId,
                     reuseHeadlessStreamId: msg.options.reuseHeadlessStreamId,
                   },
-                  effectiveHandlers,
+                  renderHandlers,
                   undefined,
                   headlessStreamElements,
                   headlessStreamErrors
@@ -1248,7 +1258,7 @@ final buildConfig: ${JSON.stringify(buildConfig)}`
                 id: currentStreamId,
                 reuseHeadlessStreamId: msg.options.reuseHeadlessStreamId,
               },
-              effectiveHandlers,
+              renderHandlers,
               undefined,
               headlessStreamElements,
               headlessStreamErrors
