@@ -1,5 +1,5 @@
-import { readFileSync, readdirSync, existsSync } from "node:fs";
-import { resolve, dirname } from "node:path";
+import { readFileSync, readdirSync, existsSync, statSync } from "node:fs";
+import { resolve, dirname, posix } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /**
@@ -27,6 +27,16 @@ function findDocsDir(): string {
 
 export const DOCS_DIR = findDocsDir();
 export const BASE = process.env.BASE_URL || "/";
+
+const REPO_URL = "https://github.com/nicobrinkkemper/vite-plugin-react-server";
+
+/** Where GitHub shows a file or directory, given its path from the repo root. */
+export function githubUrl(path: string): string {
+  const stat = statSync(resolve(DOCS_DIR, "..", path), {
+    throwIfNoEntry: false,
+  });
+  return `${REPO_URL}/${stat?.isDirectory() ? "tree" : "blob"}/main/${path}`;
+}
 
 const TITLE_SUFFIX = "vite-plugin-react-server";
 
@@ -126,7 +136,7 @@ export function loadMarkdown(slug: string): {
   }
   const markdown = readFileSync(resolve(DOCS_DIR, file), "utf-8");
   // The current doc's directory, used to resolve relative cross-doc links.
-  const docDir = slug.includes("/") ? slug.slice(0, slug.lastIndexOf("/")) : "";
+  const docDir = posix.dirname(file);
   return { markdown, docDir };
 }
 

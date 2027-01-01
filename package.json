@@ -382,6 +382,7 @@
     "coverage": "npm run test:coverage",
     "test:dev:both": "bash scripts/test-dev-both-modes.sh",
     "build:docs-site": "cd docs-site && NODE_OPTIONS='--conditions react-server' ../node_modules/.bin/vite build",
+    "check:docs-links": "node docs-site/check-links.mjs --site docs-site/dist/static",
     "prepack": "rm -rf dist && tsc -p tsconfig.json && npm run test:package"
   },
   "keywords": [
