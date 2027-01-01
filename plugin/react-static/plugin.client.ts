@@ -65,6 +65,7 @@ import { resolveAutoDiscover } from "../config/autoDiscover/resolveAutoDiscover.
 import { join } from "node:path";
 
 import { baseURL } from "../utils/envUrls.js";
+import { browserEntryFiles } from "../bundle/browserEntry.js";
 import { tryManifest } from "../helpers/tryManifest.js";
 // cssCollector removed - using filesystem-based CSS processing
 
@@ -489,11 +490,13 @@ export const reactStaticPlugin: VitePluginFn = function _reactStaticPlugin(
         const staticManifest = staticManifestResult.manifest;
 
         // Construct bootstrapModules like the server plugin does
-        const indexHtml = staticManifest?.["index.html"]?.file;
+        const entryModules = browserEntryFiles(staticManifest, userOptions).map(
+          (file) => baseURL(file)
+        );
         const serverPipeableStreamOptions = {
           ...userOptions.serverPipeableStreamOptions,
           bootstrapModules: [
-            ...(indexHtml ? [baseURL(indexHtml)] : []),
+            ...entryModules,
             ...(userOptions.serverPipeableStreamOptions?.bootstrapModules ??
               []),
           ],
@@ -502,7 +505,7 @@ export const reactStaticPlugin: VitePluginFn = function _reactStaticPlugin(
         const clientPipeableStreamOptions = {
           ...userOptions.clientPipeableStreamOptions,
           bootstrapModules: [
-            ...(indexHtml ? [baseURL(indexHtml)] : []),
+            ...entryModules,
             ...(userOptions.clientPipeableStreamOptions?.bootstrapModules ??
               []),
           ],

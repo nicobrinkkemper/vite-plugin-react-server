@@ -9,6 +9,7 @@ import type { ResolvedUserOptions } from "../types.js";
 import { DEFAULT_CONFIG } from "../config/defaults.js";
 import { hostedPath } from "./clientManifest.js";
 import { htmlClaimedKeys } from "./htmlClaimed.js";
+import { clientEntryKey } from "./browserEntry.js";
 
 /**
  * Bake the CONSUMER half of the single-isolate edge render: decode a Flight
@@ -121,7 +122,11 @@ export async function buildConsumerBundle(opts: {
       return undefined;
     }
   };
-  const htmlClaimed = htmlClaimedKeys(clientManifest, readProjectSource);
+  const browserEntries = htmlClaimedKeys(clientManifest, readProjectSource);
+  // The `clientEntry` option names such an entry too, whether or not the html
+  // loads it.
+  const entryKey = clientEntryKey(userOptions);
+  if (entryKey !== undefined) browserEntries.add(entryKey);
   // Only DIRECTIVE modules belong in the registry: flight payloads can
   // reference exactly the modules that registered a client reference, i.e.
   // sources carrying "use client" — first-party *.client.tsx and package
@@ -140,7 +145,7 @@ export async function buildConsumerBundle(opts: {
   };
 
   for (const [key, entry] of Object.entries(clientManifest)) {
-    if (htmlClaimed.has(key)) continue;
+    if (browserEntries.has(key)) continue;
     const file = entry?.file;
     if (!file || !/\.[cm]?js$/.test(file)) continue;
     if (!isReferenceSource(key)) continue;
@@ -349,7 +354,11 @@ export async function prerenderFlightToHtml(options) {
 
   try {
     await viteBuild({
-      root: clientDir,
+      // Not clientDir: Vite tries an absolute import under its root first, and a
+      // dependency linked in from outside the project is hosted at
+      // dist/client/<its absolute path>. The entry's own transport imports
+      // would land on that copy, which is the stub above.
+      root: outRoot,
       logLevel: "warn",
       configFile: false,
       plugins: [hostedTransportStub],
