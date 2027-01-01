@@ -6,6 +6,7 @@ import type { ResolvedUserOptions } from "../types.js";
 import { DEFAULT_CONFIG } from "../config/defaults.js";
 import { patternProbeUrl } from "../router/matchRoute.js";
 import { createRouteCssResolver } from "./routeCss.js";
+import { browserEntryFiles } from "./browserEntry.js";
 
 /**
  * Emit `host-manifest.json` per host target (docs/internals/host-spec.md,
@@ -105,7 +106,6 @@ export async function emitHostManifests(opts: {
     if (css.length > 0) cssByPattern[pattern] = css;
   }
 
-  const indexHtmlFile = staticManifest["index.html"]?.file;
   const moduleBaseURL = userOptions.moduleBaseURL || "/";
   // The route base strips request pathnames and is Vite's own base —
   // recorded INDEPENDENTLY of moduleBaseURL, which locates modules, may be
@@ -114,11 +114,10 @@ export async function emitHostManifests(opts: {
   let base = viteBase || "/";
   if (!base.startsWith("/")) base = `/${base}`;
   if (!base.endsWith("/")) base += "/";
-  const bootstrapModules = indexHtmlFile
-    ? [
-        `${moduleBaseURL.endsWith("/") ? moduleBaseURL : `${moduleBaseURL}/`}${indexHtmlFile}`,
-      ]
-    : [];
+  const bootstrapModules = browserEntryFiles(staticManifest, userOptions).map(
+    (file) =>
+      `${moduleBaseURL.endsWith("/") ? moduleBaseURL : `${moduleBaseURL}/`}${file}`
+  );
 
   const notFound = prerendered.includes("/404")
     ? `404/${htmlName}`

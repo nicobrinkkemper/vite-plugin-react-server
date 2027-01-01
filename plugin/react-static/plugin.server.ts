@@ -42,6 +42,7 @@ import {
 } from "../helpers/serializeUserOptions.js";
 import { performance } from "node:perf_hooks";
 import { baseURL } from "../utils/envUrls.js";
+import { browserEntryFiles } from "../bundle/browserEntry.js";
 import { handleError } from "../error/handleError.js";
 import { shouldCausePanic } from "../error/panicThresholdHandler.js";
 import { renderPage } from "./renderPage.server.js";
@@ -363,11 +364,13 @@ export const reactStaticPlugin: VitePluginFn = function _reactStaticPlugin(
           }
         }
 
-        const indexHtml = staticManifest?.["index.html"]?.file;
+        const entryModules = browserEntryFiles(staticManifest, userOptions).map(
+          (file) => baseURL(file)
+        );
         const serverPipeableStreamOptions = {
           ...userOptions.serverPipeableStreamOptions,
           bootstrapModules: [
-            ...(indexHtml ? [baseURL(indexHtml)] : []),
+            ...entryModules,
             ...(userOptions.serverPipeableStreamOptions?.bootstrapModules ??
               []),
           ],
@@ -376,7 +379,7 @@ export const reactStaticPlugin: VitePluginFn = function _reactStaticPlugin(
         const clientPipeableStreamOptions = {
           ...userOptions.clientPipeableStreamOptions,
           bootstrapModules: [
-            ...(indexHtml ? [baseURL(indexHtml)] : []),
+            ...entryModules,
             ...(userOptions.clientPipeableStreamOptions?.bootstrapModules ??
               []),
           ],

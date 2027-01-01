@@ -10,6 +10,7 @@ import { resolveModuleFromManifest } from "../helpers/resolveModuleFromManifest.
 import { UNKNOWN_ROUTE_MARKER } from "../stream/unknownRoute.js";
 import { buildWebpackClientManifest } from "./clientManifest.js";
 import { buildConsumerBundle } from "./buildConsumerBundle.js";
+import { browserEntryFiles } from "./browserEntry.js";
 import { hasDirectiveStatement } from "react-server-loader/directives";
 import { parse as rslParse } from "react-server-loader";
 import { transformTsSource } from "../loader/transformTsSource.js";
@@ -143,23 +144,20 @@ export async function buildEdgeBundle(opts: {
         `${tag} baking ${bakedGlobalCss.length} stylesheet(s) into the document producer's default globalCss`
       );
     }
-    // The static build keys the browser bootstrap under the HTML input — that
-    // entry is the bundled client entry (startClient).
-    const entryFile = (
-      staticManifest as Record<string, { file?: string } | undefined>
-    )[userOptions.build.htmlOutputPath ?? DEFAULT_CONFIG.BUILD.htmlOutputPath]
-      ?.file;
-    if (entryFile) {
-      bakedBootstrapModules = [withBase(entryFile)];
+    const entryFiles = browserEntryFiles(staticManifest, userOptions);
+    if (entryFiles.length > 0) {
+      bakedBootstrapModules = entryFiles.map(withBase);
       if (userOptions.verbose) {
-        logger.info(`${tag} baking client entry ${entryFile} as bootstrapModules`);
+        logger.info(
+          `${tag} baking client entry ${entryFiles.join(", ")} as bootstrapModules`
+        );
       }
     } else {
       // Not fatal: a consumer can still pass bootstrapModules explicitly. But
       // without one the document renders and never hydrates, which looks like a
       // render bug rather than a missing entry — so say so here.
       logger.warn(
-        `${tag} no HTML entry in the static manifest; the baked bootstrapModules ` +
+        `${tag} no client entry in the static manifest; the baked bootstrapModules ` +
           `will be empty and the edge document will not hydrate unless the ` +
           `handler is given bootstrapModules explicitly`
       );
