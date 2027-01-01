@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { mkdir, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, open, rm, symlink, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { createServer, type ViteDevServer } from "vite";
 import { vitePluginReactServer } from "vite-plugin-react-server";
@@ -7,6 +7,7 @@ import {
   getCondition,
   REACT_CONDITION,
 } from "../../plugin/config/getCondition.js";
+import { watchTrailingChanges } from "../../plugin/dev-server/devPluginShared.js";
 
 // Two edits of one file close together: the browser must be told about the
 // second one too, or the page keeps showing the first until the next save.
@@ -116,5 +117,70 @@ describe("two edits in quick succession", () => {
       () => browserMessages > messagesBefore
     );
     expect(await render()).toContain(`second-${gap}`);
+  }, 30000);
+
+  // Longer than the mute and the check that follows it.
+  const settled = () => sleep(200);
+
+  it("announces an ordinary save once", async () => {
+    await settled();
+    const events: number[] = [];
+    for (let save = 0; save < 20; save++) {
+      const before = fileEvents;
+      await writeFile(PAGE, pageShowing(`save-${save}`));
+      await settled();
+      events.push(fileEvents - before);
+    }
+    expect(events).toEqual(events.map(() => 1));
+  }, 30000);
+
+  it("announces a save once its content is there", async () => {
+    await settled();
+    const before = fileEvents;
+    // What writeFile does, with the gap between emptying and filling stretched.
+    const handle = await open(PAGE, "w");
+    await sleep(20);
+    expect(fileEvents).toBe(before);
+    await handle.writeFile(pageShowing("slow-save"));
+    await handle.close();
+    await settled();
+    expect(fileEvents - before).toBe(1);
+    expect(await render()).toContain("slow-save");
+  }, 30000);
+});
+
+describe("two edits in quick succession under a polling watcher", () => {
+  it("announces each edit once", async () => {
+    const root = `${testDir}-polling`;
+    const file = join(root, "style.css");
+    await rm(root, { recursive: true, force: true });
+    await mkdir(root, { recursive: true });
+    await writeFile(file, "a {}");
+    const server = await createServer({
+      configFile: false,
+      root,
+      plugins: [{ name: "trailing-changes", configureServer: watchTrailingChanges }],
+      server: {
+        middlewareMode: true,
+        ws: false,
+        watch: { usePolling: true, interval: 300 },
+      },
+    });
+    try {
+      let events = 0;
+      server.watcher.on("change", () => events++);
+      server.watcher.add(file);
+      await sleep(600);
+      await writeFile(file, "a { color: red }");
+      await until("event of the first edit", () => events === 1);
+      await writeFile(file, "a { color: blue }");
+      await until("event of the second edit", () => events === 2);
+      // Two more polls see the second edit too.
+      await sleep(700);
+      expect(events).toBe(2);
+    } finally {
+      await server.close();
+      await rm(root, { recursive: true, force: true });
+    }
   }, 30000);
 });

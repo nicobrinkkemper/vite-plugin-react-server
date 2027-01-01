@@ -131,6 +131,57 @@ export function devFlightTransportTags(
 }
 
 /**
+ * Lets React Refresh see through the lazy a flight wraps a client component in.
+ *
+ * Once Fast Refresh has updated a component, a later flight still names the
+ * module first loaded. React Refresh knows the two are one component, but looks
+ * them up by function while the flight's element holds a new lazy around it, so
+ * React remounts the component and its state is lost. Resolving the lazy before
+ * the lookup keeps it mounted.
+ *
+ * React takes its refresh handler through the DevTools hook when react-dom
+ * loads; a classic inline script gets there before any module. The hook it
+ * creates when there is none has the shape `@react-refresh` itself creates.
+ */
+const REFRESH_THROUGH_LAZY = `(() => {
+  let id = 0;
+  const hook = (self.__REACT_DEVTOOLS_GLOBAL_HOOK__ ??= {
+    renderers: new Map(),
+    supportsFiber: true,
+    inject: () => id++,
+    onScheduleFiberRoot() {},
+    onCommitFiberRoot() {},
+    onCommitFiberUnmount() {},
+  });
+  const LAZY = Symbol.for("react.lazy");
+  const unwrap = (type) => {
+    if (type?.$$typeof !== LAZY) return type;
+    try { return type._init(type._payload); } catch { return type; }
+  };
+  const inject = hook.inject;
+  hook.inject = function (renderer) {
+    const set = renderer.setRefreshHandler;
+    if (typeof set === "function") {
+      renderer.setRefreshHandler = (resolve) =>
+        set(resolve && ((type) => resolve(unwrap(type))));
+    }
+    return inject.apply(this, arguments);
+  };
+})();`;
+
+/** The tag for {@link REFRESH_THROUGH_LAZY}; none without a Fast Refresh plugin. */
+export function devRefreshTags(
+  server: { config: { plugins: readonly { name: string }[] } } | undefined
+): { tag: string; children: string; injectTo: "head-prepend" }[] {
+  const hasFastRefresh = server?.config.plugins.some((plugin) =>
+    plugin.name.startsWith("vite:react")
+  );
+  return hasFastRefresh
+    ? [{ tag: "script", children: REFRESH_THROUGH_LAZY, injectTo: "head-prepend" }]
+    : [];
+}
+
+/**
  * Split a css file's client-graph modules into the ones Vite's native css
  * HMR can actually hot-swap: nodes with a JS importer other than the file
  * itself (a "use client" component importing the stylesheet). A
@@ -280,20 +331,76 @@ export function watchRouteTree(
 
 /** Longer than the 50 ms for which chokidar mutes a file it just reported. */
 const TRAILING_CHANGE_MS = 60;
+/** How long an emptied file may take to get its content, and how often to look. */
+const EMPTY_HOLD_MS = 50;
+const EMPTY_POLL_MS = 5;
 
 /**
- * Report the last write of a burst. For 50 ms after a `change` chokidar drops
- * every further change of that file, without a trailing event, so a save that
- * a formatter rewrites at once (or an edit right after the page updated)
- * would stay invisible until the next save. Once the mute has passed, compare
- * the file with what was reported and emit the `change` that was dropped.
+ * Report every save once, the last one of a burst included.
+ *
+ * For 50 ms after a `change` chokidar drops every further change of that file,
+ * without a trailing event, so a save that a formatter rewrites at once (or an
+ * edit right after the page updated) would stay invisible until the next save.
+ * Once the mute has passed, compare the file with what was reported and emit
+ * the `change` that was dropped.
+ *
+ * Two things would make that a second event for one save:
+ * - A plain write empties the file before it fills it, and chokidar can report
+ *   the empty one. That event waits for the content, which also keeps anyone
+ *   from serving the empty file.
+ * - A polling watcher has no mute and reports a state found here again at its
+ *   next poll. That repeat is dropped.
  */
 export function watchTrailingChanges(server: {
   watcher: Pick<ViteDevServer["watcher"], "on" | "emit">;
 }): void {
+  const { watcher } = server;
   const pending = new Map<string, ReturnType<typeof setTimeout>>();
+  const held = new Set<string>();
+  // States reported from here, which chokidar may still report itself.
+  const reportedHere = new Map<string, Stats>();
   const read = (file: string) => stat(file).catch(() => undefined);
-  server.watcher.on("change", (file: string, reported?: Stats) => {
+  const isSame = (a: Stats, b: Stats) =>
+    a.mtimeMs === b.mtimeMs && a.size === b.size;
+  const emit = watcher.emit.bind(watcher) as (
+    event: string | symbol,
+    ...args: unknown[]
+  ) => boolean;
+
+  const holdEmpty = async (file: string, empty: Stats) => {
+    held.add(file);
+    let now: Stats | undefined;
+    const deadline = Date.now() + EMPTY_HOLD_MS;
+    do {
+      await new Promise<void>((done) => {
+        setTimeout(done, EMPTY_POLL_MS).unref();
+      });
+      now = await read(file);
+    } while (!now?.size && Date.now() < deadline);
+    held.delete(file);
+    const settled = now ?? empty;
+    reportedHere.set(file, settled);
+    emit("change", file, settled);
+  };
+  const report = (file: string, stats: Stats) => {
+    if (held.has(file)) return;
+    if (stats.size === 0) {
+      void holdEmpty(file, stats);
+      return;
+    }
+    emit("change", file, stats);
+  };
+
+  watcher.emit = ((event: string | symbol, ...args: unknown[]) => {
+    const [file, stats] = args as [string, Stats | undefined];
+    if (event !== "change" || !stats) return emit(event, ...args);
+    const known = reportedHere.get(file);
+    reportedHere.delete(file);
+    if (!known || !isSame(known, stats)) report(file, stats);
+    return true;
+  }) as typeof watcher.emit;
+
+  watcher.on("change", (file: string, reported?: Stats) => {
     clearTimeout(pending.get(file));
     const seen = reported ?? read(file);
     const timer = setTimeout(async () => {
@@ -301,10 +408,9 @@ export function watchTrailingChanges(server: {
       // A later event took over while the file was read.
       if (pending.get(file) !== timer) return;
       pending.delete(file);
-      if (!before || !now) return;
-      if (now.mtimeMs !== before.mtimeMs || now.size !== before.size) {
-        server.watcher.emit("change", file, now);
-      }
+      if (!before || !now || isSame(before, now)) return;
+      reportedHere.set(file, now);
+      report(file, now);
     }, TRAILING_CHANGE_MS);
     timer.unref();
     pending.set(file, timer);

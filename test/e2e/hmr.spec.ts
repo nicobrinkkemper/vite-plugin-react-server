@@ -161,6 +161,45 @@ test.describe('HMR in bidoof-template', () => {
     }
   });
 
+  test('server component change after a client component change keeps client state', async ({ page }) => {
+    const clientFile = join(bidoofDir, 'src/components/PokemonSearch.client.tsx');
+    const pageFile = join(bidoofDir, 'src/page/pokedex/page.tsx');
+    const originalClient = await readFile(clientFile, 'utf-8');
+    const originalPage = await readFile(pageFile, 'utf-8');
+    try {
+      await page.goto('/pokedex/');
+      const input = page.locator('input').first();
+      await input.fill('pika');
+
+      await writeFile(
+        clientFile,
+        originalClient.replace('Search any Pokémon…', 'Search (HMR TEST)…'),
+      );
+      await expect(input).toHaveAttribute('placeholder', 'Search (HMR TEST)…', { timeout: 15000 });
+      await expect(input).toHaveValue('pika');
+
+      // The flight for this edit names the module as first loaded, not the
+      // one Fast Refresh swapped in; React must see one component.
+      await writeFile(
+        pageFile,
+        originalPage.replace('<h1>Pokédex</h1>', '<h1>Pokédex (HMR TEST)</h1>'),
+      );
+      await expect(page.locator('h1')).toContainText('HMR TEST', { timeout: 15000 });
+      await expect(input).toHaveAttribute('placeholder', 'Search (HMR TEST)…');
+      await expect(input).toHaveValue('pika');
+    } finally {
+      await writeFile(clientFile, originalClient);
+      await writeFile(pageFile, originalPage);
+      // Drain the restore, as above.
+      try {
+        await expect(page.locator('h1')).not.toContainText('HMR TEST', { timeout: 15000 });
+        await expect(page.locator('input').first()).not.toHaveAttribute('placeholder', /HMR TEST/, {
+          timeout: 15000,
+        });
+      } catch {}
+    }
+  });
+
   test('like server action works and persists', async ({ page }) => {
     // A fresh browser context is a fresh visitor, so the button starts on Like.
     await page.goto('/pokedex/bulbasaur/');

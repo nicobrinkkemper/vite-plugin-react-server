@@ -2,7 +2,7 @@ import type { VitePluginFn } from "../../types.js";
 import { configureReactServer } from "./configureReactServer.client.js";
 import { resolveOptions } from "../config/resolveOptions.js";
 import { CSS_EXT } from "./collectRunnerCss.js";
-import { emptyAutoDiscoveredFiles, isClientModuleFile, devFlightTransportTags, clientOwnedCssModules, isServerGraphFile, watchRouteTree, watchTrailingChanges, isRouteTreeAddOrRemove, printPayloadUrlLine } from "./devPluginShared.js";
+import { emptyAutoDiscoveredFiles, isClientModuleFile, devFlightTransportTags, devRefreshTags, clientOwnedCssModules, isServerGraphFile, watchRouteTree, watchTrailingChanges, isRouteTreeAddOrRemove, printPayloadUrlLine } from "./devPluginShared.js";
 import { getDevShellHeadProvider } from "./devShellHeadProvider.js";
 import { mergeDevShellHead } from "./devShellHead.js";
 import type { ConfigEnv } from "vite";
@@ -52,13 +52,16 @@ export const vitePluginReactDevServer: VitePluginFn = function _vitePluginReactS
     //   shell matches prod (lazy render + cache via the provider; on any
     //   failure the provider resolves [] and the html is served unchanged).
     async transformIndexHtml(html: string, ctx: { server?: import("vite").ViteDevServer }) {
-      const transportTags = devFlightTransportTags(userOptions) ?? [];
+      const scriptTags = [
+        ...(devFlightTransportTags(userOptions) ?? []),
+        ...devRefreshTags(ctx?.server),
+      ];
       const provider = getDevShellHeadProvider(ctx?.server);
       if (!provider) {
-        return transportTags.length ? transportTags : undefined;
+        return scriptTags.length ? scriptTags : undefined;
       }
       const merged = mergeDevShellHead(html, await provider.getTags());
-      return { html: merged.html, tags: [...transportTags, ...merged.tags] };
+      return { html: merged.html, tags: [...scriptTags, ...merged.tags] };
     },
     configureServer(server) {      
       // Log that plugin is being configured

@@ -3,7 +3,7 @@ import { configureReactServer } from "./configureReactServer.server.js";
 import { resolveOptions } from "../config/resolveOptions.js";
 import { CSS_EXT } from "./collectRunnerCss.js";
 import type { Plugin, ViteDevServer } from "vite";
-import { emptyAutoDiscoveredFiles, isClientModuleFile, devFlightTransportTags, clientOwnedCssModules, isServerGraphFile, watchRouteTree, watchTrailingChanges, isRouteTreeAddOrRemove, printPayloadUrlLine } from "./devPluginShared.js";
+import { emptyAutoDiscoveredFiles, isClientModuleFile, devFlightTransportTags, devRefreshTags, clientOwnedCssModules, isServerGraphFile, watchRouteTree, watchTrailingChanges, isRouteTreeAddOrRemove, printPayloadUrlLine } from "./devPluginShared.js";
 import { getDevShellHeadProvider } from "./devShellHeadProvider.js";
 import { mergeDevShellHead } from "./devShellHead.js";
 import { NAMED_REACT_IMPORT_FILTER, rewriteReactNamedImports } from "./rewriteReactNamedImports.js";
@@ -36,16 +36,19 @@ export const vitePluginReactDevServer = function _vitePluginReactServerDevServer
     // (not the server-environment one) because the html transform runs
     // outside the server environment filter.
     async transformIndexHtml(html: string, ctx: { server?: ViteDevServer }) {
-      const transportTags = devFlightTransportTags(userOptions) ?? [];
+      const scriptTags = [
+        ...(devFlightTransportTags(userOptions) ?? []),
+        ...devRefreshTags(ctx?.server),
+      ];
       // Dev-shell head-merge, when a provider is registered (the worker-based
-      // dev flow configures one; without it this is transport tags only —
+      // dev flow configures one; without it this is script tags only —
       // byte-for-byte the previous document).
       const provider = getDevShellHeadProvider(ctx?.server);
       if (!provider) {
-        return transportTags.length ? transportTags : undefined;
+        return scriptTags.length ? scriptTags : undefined;
       }
       const merged = mergeDevShellHead(html, await provider.getTags());
-      return { html: merged.html, tags: [...transportTags, ...merged.tags] };
+      return { html: merged.html, tags: [...scriptTags, ...merged.tags] };
     },
     // Server-level handleHotUpdate — sends custom WS event to client
     // Vite 6 Environment API: hotUpdate runs per-environment.
