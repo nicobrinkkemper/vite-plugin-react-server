@@ -160,6 +160,30 @@ describe("prerender failure semantics (SSG builds, spawned)", () => {
       await rm(testDir, { recursive: true, force: true });
   });
 
+  it.each(["esm", "webpack"])("%s skips a redirecting loader and builds the destination", async (transport) => {
+    await writeCase(GOOD_SUSPENDED_PAGE, { transport });
+    const old = join(testDir, "src/routes/old");
+    await mkdir(old, { recursive: true });
+    try {
+      await writeFile(join(old, "page.tsx"), SHELL_THROW_PAGE);
+      await writeFile(
+        join(old, "props.ts"),
+        `import { redirect } from "vite-plugin-react-server/router";
+         export const props = () => redirect("/");`
+      );
+      const proc = build({});
+      const output = proc.stdout + proc.stderr;
+      expect(proc.error).toBeUndefined();
+      expect(proc.status, output).toBe(0);
+      expect(output).toMatch(/old.*redirect -> \/.*page skipped/);
+      expect(existsSync(join(testDir, "dist/static/index.html"))).toBe(true);
+      expect(existsSync(join(testDir, "dist/static/old/index.html"))).toBe(false);
+      expect(existsSync(join(testDir, "dist/static/old/index.rsc"))).toBe(false);
+    } finally {
+      await rm(old, { recursive: true, force: true });
+    }
+  }, 180000);
+
   it("a SHELL throw fails the build loudly and leaves no artifact", async () => {
     await writeCase(SHELL_THROW_PAGE, {});
     const proc = build({});

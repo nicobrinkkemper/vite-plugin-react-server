@@ -164,6 +164,7 @@ export async function resolveComponents(
       resolutionTime,
     };
   } catch (error) {
+    if (isLoaderSignal(error)) throw error;
     const resolutionTime = performance.now() - resolutionStartTime;
     logger?.error(
       `[resolveComponents.client] Failed to resolve components for route ${route}: ${error}`

@@ -1,3 +1,4 @@
+import { isLoaderSignal } from "../router/loaderSignals.js";
 /**
  * renderPage.server.ts
  *
@@ -130,6 +131,8 @@ export const renderPage: RenderPageFn = async function* renderPage(
               `[renderPage.server] Successfully loaded page and props for route ${handlerOptions.route}: pageProps=${describeProps(pageProps)}`
             );
           }
+        } else if (isLoaderSignal(pageAndPropsResult.error)) {
+          throw pageAndPropsResult.error;
         } else {
           handlerOptions.logger?.warn(
             `Failed to load page and props from ${handlerOptions.pagePath}: ${
@@ -138,6 +141,18 @@ export const renderPage: RenderPageFn = async function* renderPage(
           );
         }
       } catch (error) {
+        if (error instanceof Error && isLoaderSignal(error)) {
+          yield {
+            type: "error",
+            error,
+            metrics: {
+              rscFull: rscFullMetrics,
+              rscHeadless: rscHeadlessMetrics,
+              html: htmlMetrics,
+            },
+          };
+          return;
+        }
         handlerOptions.logger?.warn(
           `Error loading page and props from ${handlerOptions.pagePath}: ${
             error instanceof Error ? error.message : String(error)
