@@ -3,7 +3,8 @@
  * `"use server"` directive.
  *
  * The vendor early return in the transform plugin skips a dependency's module
- * only when this is false: a dependency module without a directive is one the
+ * only when this is false, of the file on disk too (`dependencyHasDirective`):
+ * a dependency module without a directive is one the
  * transform never changed, while a module with one must still be transformed
  * (a client reference in the server environment, a stripped directive or a
  * server-reference proxy in the browser graph), whether or not its package is

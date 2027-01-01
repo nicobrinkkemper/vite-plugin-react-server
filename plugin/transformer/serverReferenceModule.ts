@@ -1,9 +1,15 @@
-// `default` is a reserved word, so a default-exported server function cannot
-// be declared as `export const default`. Its reference id stays `#default`.
+// The words a module cannot declare a const under, but can export as
+// (`export { del as delete }`).
+const RESERVED =
+  /^(?:arguments|await|break|case|catch|class|const|continue|debugger|delete|do|else|enum|eval|export|extends|false|finally|for|function|if|implements|import|in|instanceof|interface|let|new|null|package|private|protected|public|return|static|super|switch|this|throw|true|try|typeof|var|void|while|with|yield)$/;
+
+// A default export's reference id stays `#default`.
 const exportStatement = (exportName: string, value: string): string =>
   exportName === "default"
     ? `export default ${value};`
-    : `export const ${exportName} = ${value};`;
+    : RESERVED.test(exportName)
+      ? `const $$${exportName} = ${value};\nexport { $$${exportName} as ${exportName} };`
+      : `export const ${exportName} = ${value};`;
 
 /**
  * The browser module that stands in for a "use server" module: one
