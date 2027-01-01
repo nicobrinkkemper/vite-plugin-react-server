@@ -1382,14 +1382,12 @@ final buildConfig: ${JSON.stringify(buildConfig)}`
 
           parentPort?.postMessage(response);
         } catch (error) {
-          logger.error(
-            `[rsc-worker] Failed to resolve components for route ${msg.route}: ${error}`
-          );
-
-          // Always send error to main thread - let main thread decide panic status
-          effectiveHandlers.onError(msg.id, toError(error), {
-            route: msg.route,
-            context: `Component resolution failed for route ${msg.route}`,
+          // Resolution is a control request. Its caller listens on the worker
+          // itself, while effectiveHandlers.onError writes to the render port.
+          parentPort?.postMessage({
+            type: "ERROR",
+            id: msg.id,
+            error: serializeError(toError(error)),
           });
         }
         return;

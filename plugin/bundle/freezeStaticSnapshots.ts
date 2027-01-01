@@ -179,9 +179,19 @@ export async function freezeStaticSnapshots(opts: {
     logger,
   };
 
+  const rendered: string[] = [];
   for (const route of routes) {
     const errorsBefore = renderErrors.length;
     const htmlRes = await handler(new Request(new URL(route, ORIGIN)));
+    // The baked handler translates loader redirects into HTTP responses.
+    // A static snapshot cannot represent the redirect.
+    const location = htmlRes.headers.get("location");
+    if (location && [301, 302, 303, 307, 308].includes(htmlRes.status)) {
+      logger.warn(
+        `[transport:webpack] route ${route} signalled redirect -> ${location} during prerender; page skipped`
+      );
+      continue;
+    }
     if (htmlRes.status !== 200 || !htmlRes.body) {
       throw new Error(
         `[transport:webpack] freezing ${route} html failed (${htmlRes.status})`
@@ -222,6 +232,7 @@ export async function freezeStaticSnapshots(opts: {
       "rsc",
       { ...writerOptions, route }
     );
+    rendered.push(route);
   }
   const duration = Math.round(performance.now() - renderStart);
 
@@ -229,13 +240,13 @@ export async function freezeStaticSnapshots(opts: {
     userOptions.onMetrics({
       route: "*",
       type: "ssg-render",
-      pages: routes.length,
+      pages: rendered.length,
       failed: 0,
       renderTime: duration,
       description: "static render pass",
     });
   } else {
-    logger.info(`Rendered ${routes.length} pages in ${duration}ms`);
+    logger.info(`Rendered ${rendered.length} pages in ${duration}ms`);
   }
 
   // Keep build.pages authoritative, same as the esm pass: drop Vite's bare
@@ -243,7 +254,7 @@ export async function freezeStaticSnapshots(opts: {
   await pruneUnclaimedEntryHtml({
     build: userOptions.build,
     projectRoot: userOptions.projectRoot,
-    pages: [...routes],
+    pages: [...rendered],
     logger,
     verbose: userOptions.verbose,
   });
@@ -256,7 +267,7 @@ export async function freezeStaticSnapshots(opts: {
       const r = userOptions.onEvent({
         type: "build.ssg.end",
         data: {
-          pages: [...routes],
+          pages: [...rendered],
           options: null as any,
           bundle: {} as any,
         },
