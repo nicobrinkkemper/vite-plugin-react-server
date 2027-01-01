@@ -14,7 +14,8 @@ const Shell = ({ initialNode }: { initialNode: ReactNode }) => {
 
 const root = document.getElementById("root")!;
 // Resolve the flight fully, then mount — hydrateRoot adopts the prerendered
-// markup in place (createRoot would replace it and flash).
+// markup in place (createRoot would replace it and flash). A useId in the page
+// keeps the server's id as long as Shell adds no sibling around the node.
 hydrateOrRender(root, async () => (
   <Shell initialNode={await createReactFetcher()} />
 ));

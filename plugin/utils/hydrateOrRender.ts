@@ -1,3 +1,5 @@
+// Namespace import: this module is also loaded under react-server.
+import * as React from "react";
 import type { ReactNode } from "react";
 
 export interface HydrateOrRenderOptions {
@@ -9,6 +11,13 @@ export interface HydrateOrRenderOptions {
    * fallback.
    */
   onError?: (error: unknown) => void;
+  /**
+   * Default `true`: `<html>` has exactly two children, `<head>` and `<body>`,
+   * and that pair is repeated above your node. Keep it when only the inside of
+   * `<body>` differs. Pass `false` when your shell lacks the pair; your node
+   * then repeats every sibling on the way to `root`, one fragment per level.
+   */
+  headBodyFork?: boolean;
 }
 
 /**
@@ -22,6 +31,21 @@ export interface HydrateOrRenderOptions {
  * a concrete `ReactNode`, then mounts synchronously — `hydrateRoot` when the
  * shell is prerendered, `createRoot().render` when `root` is an empty client
  * shell.
+ *
+ * React numbers `useId` by the siblings above a component, counted from the top
+ * of the document, while hydration starts at `root`. So this expects the shell
+ * the built-in `Html` renders: `<html>` with exactly two children, `<head>`
+ * first and `<body>` second, and `root` as the only child of `<body>`. It
+ * repeats that fork above your node; do not add it yourself. With another shape
+ * the page still hydrates, but its ids differ from the server's unless you add
+ * the siblings yourself, `null` for each one. A shell with the head/body pair
+ * keeps the default and adds only the siblings inside `<body>`; one without it
+ * passes `headBodyFork: false` and adds all of them. Siblings nest per level,
+ * one fragment for each element that has more than one child:
+ * `<>{null}<>{node}{null}</></>`, not `<>{null}{node}{null}</>`. Anything your
+ * node puts around the payload must add no sibling and no `useId` of its own,
+ * since the server did not render it. An empty `root` is rendered on the client and
+ * has no server ids to match.
  *
  * `react-dom/client` is imported lazily (in parallel with resolving the node) so
  * this module stays import-safe under the `react-server` condition — a static
@@ -38,6 +62,20 @@ export interface HydrateOrRenderOptions {
  *     <App initialNode={await createReactFetcher()} />
  *   ));
  * }
+ *
+ * @example
+ * // <html><head /><body><div id="root" /><footer /></body></html>: the pair is
+ * // there, so only the footer is added.
+ * hydrateOrRender(root, async () => <>{await createReactFetcher()}{null}</>);
+ *
+ * @example
+ * // <html><body><div id="root" /><footer /></body></html>: no <head>, and a
+ * // footer after #root.
+ * hydrateOrRender(
+ *   root,
+ *   async () => <>{await createReactFetcher()}{null}</>,
+ *   { headBodyFork: false }
+ * );
  */
 export function hydrateOrRender(
   root: Element,
@@ -104,7 +142,13 @@ export function hydrateOrRender(
       // hasChildNodes(): a prerendered/SSR'd shell already holds the server
       // markup, so hydrate it; an empty client-only shell gets a fresh render.
       if (root.hasChildNodes()) {
-        hydrateRoot(root, initialNode);
+        // null stands in for <head>, so useId counts the server's fork.
+        hydrateRoot(
+          root,
+          options.headBodyFork === false
+            ? initialNode
+            : React.createElement(React.Fragment, null, null, initialNode)
+        );
       } else {
         createRoot(root).render(initialNode);
       }

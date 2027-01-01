@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { mkdir, rm, writeFile, readFile, symlink } from "node:fs/promises";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { spawn, type ChildProcess } from "node:child_process";
 import { resolve, join, dirname } from "node:path";
 import { chromium, type Browser } from "playwright";
@@ -10,7 +10,7 @@ import {
 } from "../../plugin/config/getCondition.js";
 
 // React derives a useId from the forks (siblings) above the component. The
-// server renders a page inside the whole document, startClient hydrates only
+// server renders a page inside the whole document, the client hydrates only
 // #root, so both must count the same forks or every id differs. React leaves a
 // mismatched id attribute as the server wrote it and a production build says
 // nothing, so comparing the DOM before and after hydration would pass either
@@ -88,12 +88,40 @@ startClient({
     : undefined,
 });
 `,
+  // The head/body pair, and a second element in <body>.
+  "src/FooterHtml.tsx": `import * as React from "react";
+export const Html = ({ Root, Page, pageProps, cssFiles }) => (
+  <html>
+    <head><title>{"footer"}</title></head>
+    <body data-custom-html="">
+      <Root as="div" id="root" cssFiles={cssFiles} Page={Page} pageProps={pageProps} />
+      <footer>{"footer"}</footer>
+    </body>
+  </html>
+);
+`,
+  // A shell of another shape: no <head>, and a second element in <body>.
+  "src/BareHtml.tsx": `import * as React from "react";
+export const Html = ({ Root, Page, pageProps, cssFiles }) => (
+  <html>
+    <body data-custom-html="">
+      <Root as="div" id="root" cssFiles={cssFiles} Page={Page} pageProps={pageProps} />
+      <footer>{"footer"}</footer>
+    </body>
+  </html>
+);
+`,
   "index.html":
     `<!DOCTYPE html><html><head></head><body><div id="root"></div>` +
     `<script type="module" src="/src/client.tsx"></script></body></html>`,
   "build.mjs": `import { createBuilder } from "vite";
 import { vitePluginReactServer } from "vite-plugin-react-server";
 const { RUNNER, TRANSPORT, HTML } = process.env;
+const Html = {
+  custom: "src/Html.tsx",
+  footer: "src/FooterHtml.tsx",
+  bare: "src/BareHtml.tsx",
+}[HTML];
 const builder = await createBuilder({
   configFile: false,
   root: process.cwd(),
@@ -102,7 +130,7 @@ const builder = await createBuilder({
   plugins: vitePluginReactServer({
     runner: RUNNER,
     transport: TRANSPORT,
-    ...(HTML === "custom" ? { Html: "src/Html.tsx" } : {}),
+    ...(Html ? { Html } : {}),
     moduleBase: "src",
     routes: { dir: "routes" },
     build: { outDir: "dist", edge: true },
@@ -152,6 +180,35 @@ console.log("PORTS " + JSON.stringify({ prerendered, perRequest }));
 `,
 };
 
+/** What src/client.tsx holds; SOURCES has the startClient one. */
+const ENTRIES: Record<string, string> = {
+  startClient: SOURCES["src/client.tsx"]!,
+  // The example's own entry, so the test covers what the example ships.
+  hydrateOrRender: readFileSync(
+    resolve(__dirname, "../../examples/react-router/src/client.tsx"),
+    "utf8"
+  ),
+  // Only the sibling FooterHtml has in <body>; the head/body pair is repeated.
+  bodySiblings: `"use client";
+import * as React from "react";
+import { createReactFetcher, hydrateOrRender } from "vite-plugin-react-server/utils";
+hydrateOrRender(
+  document.getElementById("root"),
+  async () => <>{await createReactFetcher()}{null}</>
+);
+`,
+  // The siblings BareHtml has around #root, and none for the missing <head>.
+  ownFork: `"use client";
+import * as React from "react";
+import { createReactFetcher, hydrateOrRender } from "vite-plugin-react-server/utils";
+hydrateOrRender(
+  document.getElementById("root"),
+  async () => <>{await createReactFetcher()}{null}</>,
+  { headBodyFork: false }
+);
+`,
+};
+
 type Ports = { prerendered: number; perRequest: number };
 
 /** Run a fixture script until its output matches; reject if it ends first. */
@@ -193,8 +250,15 @@ const idsInHtml = (html: string) =>
 describe.skipIf(!browserAvailable).each(["esm", "webpack"])(
   "useId — transport %s",
   (transport) => {
-    describe.each(["default", "custom"])("%s Html", (html) => {
-      const dir = join(fixturesDir, `${transport}-${html}`);
+    describe.each([
+      { html: "default", entry: "startClient" },
+      { html: "custom", entry: "startClient" },
+      { html: "default", entry: "hydrateOrRender" },
+      { html: "custom", entry: "hydrateOrRender" },
+      { html: "footer", entry: "bodySiblings" },
+      { html: "bare", entry: "ownFork" },
+    ])("$html Html, $entry", ({ html, entry }) => {
+      const dir = join(fixturesDir, `${transport}-${html}-${entry}`);
       let host: ChildProcess | undefined;
       let browser: Browser | undefined;
       let ports: Ports;
@@ -203,7 +267,10 @@ describe.skipIf(!browserAvailable).each(["esm", "webpack"])(
         await rm(dir, { recursive: true, force: true });
         for (const [path, source] of Object.entries(SOURCES)) {
           await mkdir(dirname(join(dir, path)), { recursive: true });
-          await writeFile(join(dir, path), source);
+          await writeFile(
+            join(dir, path),
+            path === "src/client.tsx" ? ENTRIES[entry]! : source
+          );
         }
         await symlink(
           resolve(__dirname, "../../node_modules"),
@@ -242,12 +309,13 @@ describe.skipIf(!browserAvailable).each(["esm", "webpack"])(
       });
 
       describe.each(["prerendered", "perRequest"] as const)("%s", (delivery) => {
+        // Only startClient has a wrap option.
         it.each([
           { route: "/", wrap: false },
           { route: "/", wrap: true },
           { route: "/titled/", wrap: false },
           { route: "/titled/", wrap: true },
-        ])("$route hydrates with the server's ids (wrap: $wrap)", async ({ route, wrap }) => {
+        ].filter(({ wrap }) => !wrap || entry === "startClient"))("$route hydrates with the server's ids (wrap: $wrap)", async ({ route, wrap }) => {
           const url = `http://localhost:${ports[delivery]}${route}`;
           const source =
             delivery === "prerendered"
@@ -255,7 +323,7 @@ describe.skipIf(!browserAvailable).each(["esm", "webpack"])(
               : await (
                   await fetch(url, { headers: { accept: "text/html" } })
                 ).text();
-          expect(source.includes("data-custom-html")).toBe(html === "custom");
+          expect(source.includes("data-custom-html")).toBe(html !== "default");
           const titled = route === "/titled/";
           expect(source.includes('<meta name="description"')).toBe(titled);
           expect(source.includes("<nav>")).toBe(titled);
